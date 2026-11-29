@@ -50,6 +50,9 @@ pub(crate) struct StudioUi {
     pub(crate) status: String,
     pub(crate) published_url: Option<String>,
     pub(crate) generation: u64,
+    /// Method, tone, hook and topic chips stay folded until asked for. The
+    /// main loop is type or press Draft.
+    pub(crate) show_options: bool,
 }
 
 impl Default for StudioUi {
@@ -76,6 +79,7 @@ impl Default for StudioUi {
             status: String::new(),
             published_url: None,
             generation: 0,
+            show_options: false,
         }
     }
 }
@@ -115,6 +119,27 @@ fn studio_motion(key: &str, command: bool) -> Option<Motion> {
         ("end", true) => Motion::DocEnd,
         _ => return None,
     })
+}
+
+/// Whether Draft can run, and from what. An explicit idea always wins; with
+/// nothing typed, the draft runs off the account's niche — Draft should never
+/// dead-end just because the user skipped the form.
+pub(crate) fn draft_source(
+    topic: &str,
+    idea: &str,
+    notes: &str,
+    focus: &str,
+) -> Result<&'static str, String> {
+    if !topic.trim().is_empty() || !idea.trim().is_empty() || !notes.trim().is_empty() {
+        return Ok("your idea");
+    }
+    if !focus.trim().is_empty() {
+        return Ok("your niche");
+    }
+    Err(
+        "Set your niche once in Settings → WHAT YOU WRITE ABOUT, and Draft works from anywhere."
+            .to_string(),
+    )
 }
 
 impl TrendsDesk {
@@ -275,15 +300,19 @@ impl TrendsDesk {
             cx.notify();
             return;
         }
-        if mode != StudioGenMode::Sharpen
-            && req.topic.trim().is_empty()
-            && req.idea.trim().is_empty()
-            && req.notes.trim().is_empty()
-        {
-            self.studio.status = "Add a Topic, Idea, or Notes (or pick one from Content Map) first.".into();
-            cx.notify();
-            return;
-        }
+        let source = match draft_source(
+            &req.topic,
+            &req.idea,
+            &req.notes,
+            &self.settings.focus,
+        ) {
+            Ok(source) => source,
+            Err(help) => {
+                self.studio.status = help;
+                cx.notify();
+                return;
+            }
+        };
         let prompt = match mode {
             StudioGenMode::Angles => studio_post_prompt(&req),
             StudioGenMode::Hooks => studio_hooks_pack_prompt(&req),
@@ -301,7 +330,7 @@ impl TrendsDesk {
         self.studio.generating = true;
         self.studio.confirm_publish = false;
         let who = termy_x::trends_desk::provider_label(&self.settings.take_provider);
-        self.studio.status = format!("Drafting with {who}…");
+        self.studio.status = format!("Drafting {source} with {who}…");
         let is_thread = self.studio.method.is_thread() && mode != StudioGenMode::Hooks;
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -1010,14 +1039,16 @@ impl TrendsDesk {
                     .text_size(px(16.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(AC_CYAN))
-                    .child("Create Post · X Growth Studio"),
+                    .child("Write"),
             )
             .child(
                 div()
                     .text_size(px(12.0))
                     .text_color(rgb(TX_SECONDARY))
                     .whitespace_normal()
-                    .child(audience_line),
+                    .child(
+                        "Type your post below, or press Draft and it writes for you — straight away, no setup needed.",
+                    ),
             )
             .children((!s.status.is_empty()).then(|| {
                 div()
@@ -1051,94 +1082,116 @@ impl TrendsDesk {
                     ))
                     .into_any_element()
             }))
-            .child(
-                section_box()
+            // The main loop: draft buttons, then the editor. Everything else
+            // is optional and folded below.
+            .child(gen_row)
+            .child(variant_bar)
+            .child(editor_box)
+            .child(coach)
+            .child(publish_row)
+            .child(button(
+                "studio-toggle-options",
+                if s.show_options {
+                    "Hide options"
+                } else {
+                    "More options — idea, method, tone, hook"
+                },
+                s.show_options,
+                cx.listener(|this, _, _, cx| {
+                    this.studio.show_options = !this.studio.show_options;
+                    cx.notify();
+                }),
+            ))
+            .children(s.show_options.then(|| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.0))
                     .child(
-                        div()
-                            .text_size(px(13.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(TX_PRIMARY))
-                            .child("1. Idea & Angle"),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap(px(6.0))
-                            .child(self.field_chip(
-                                "studio-topic",
-                                "Topic",
-                                &s.topic,
-                                Field::StudioTopic,
-                                cx,
-                            ))
-                            .child(self.field_chip(
-                                "studio-idea",
-                                "Core idea",
-                                &s.idea,
-                                Field::StudioIdea,
-                                cx,
-                            ))
-                            .child(self.field_chip(
-                                "studio-notes",
-                                "Proof / Notes",
-                                &s.notes,
-                                Field::StudioNotes,
-                                cx,
-                            )),
-                    )
-                    .children((!s.quote_url.trim().is_empty()).then(|| {
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(rgb(AC_CYAN))
-                            .child(format!("Quoting / referencing: {}", s.quote_url))
-                    })),
-            )
-            .child(
-                section_box()
-                    .child(
-                        div()
-                            .text_size(px(13.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(TX_PRIMARY))
-                            .child("2. X Method, Hook & Packaging"),
-                    )
-                    .child(method_row)
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(rgb(TX_SECONDARY))
-                            .whitespace_normal()
-                            .child(s.method.short_help().to_string()),
-                    )
-                    .child(tone_row)
-                    .children(
-                        s.hook_id
-                            .and_then(hook_by_id)
-                            .map(|h| {
+                        section_box()
+                            .child(
+                                div()
+                                    .text_size(px(13.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(TX_PRIMARY))
+                                    .child("Idea & angle"),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap(px(6.0))
+                                    .child(self.field_chip(
+                                        "studio-topic",
+                                        "Topic",
+                                        &s.topic,
+                                        Field::StudioTopic,
+                                        cx,
+                                    ))
+                                    .child(self.field_chip(
+                                        "studio-idea",
+                                        "Core idea",
+                                        &s.idea,
+                                        Field::StudioIdea,
+                                        cx,
+                                    ))
+                                    .child(self.field_chip(
+                                        "studio-notes",
+                                        "Proof / Notes",
+                                        &s.notes,
+                                        Field::StudioNotes,
+                                        cx,
+                                    )),
+                            )
+                            .children((!s.quote_url.trim().is_empty()).then(|| {
                                 div()
                                     .text_size(px(11.0))
-                                    .text_color(rgb(AC_GOLD))
+                                    .text_color(rgb(AC_CYAN))
+                                    .child(format!("Quoting / referencing: {}", s.quote_url))
+                            }))
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(rgb(TX_MUTED))
                                     .whitespace_normal()
-                                    .child(format!("Hook #{:02} ({}) template: {}", h.id, h.name, h.template))
-                            }),
+                                    .child(audience_line),
+                            ),
                     )
-                    .child(gen_row),
-            )
-            .child(
-                section_box()
                     .child(
-                        div()
-                            .text_size(px(13.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(TX_PRIMARY))
-                            .child("3. Edit, Check & Publish"),
+                        section_box()
+                            .child(
+                                div()
+                                    .text_size(px(13.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(TX_PRIMARY))
+                                    .child("Method, hook & packaging"),
+                            )
+                            .child(method_row)
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(rgb(TX_SECONDARY))
+                                    .whitespace_normal()
+                                    .child(s.method.short_help().to_string()),
+                            )
+                            .child(tone_row)
+                            .children(
+                                s.hook_id
+                                    .and_then(hook_by_id)
+                                    .map(|h| {
+                                        div()
+                                            .text_size(px(11.0))
+                                            .text_color(rgb(AC_GOLD))
+                                            .whitespace_normal()
+                                            .child(format!(
+                                                "Hook #{:02} ({}) template: {}",
+                                                h.id, h.name, h.template
+                                            ))
+                                    }),
+                            ),
                     )
-                    .child(variant_bar)
-                    .child(editor_box)
-                    .child(coach)
-                    .child(publish_row),
-            )
+                    .into_any_element()
+            }))
             .into_any_element()
     }
 
@@ -1386,5 +1439,29 @@ impl TrendsDesk {
         })
         .detach();
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Draft must always have something to run on. The old guard refused to
+    /// run until the user filled Topic/Idea/Notes, which read as "the button
+    /// does not work".
+    #[test]
+    fn draft_always_has_a_source_until_the_niche_is_empty() {
+        assert_eq!(draft_source("AI", "", "", ""), Ok("your idea"));
+        assert_eq!(draft_source("", "the sponge trick", "", ""), Ok("your idea"));
+        assert_eq!(draft_source("", "", "a story from today", ""), Ok("your idea"));
+        assert_eq!(draft_source("", "", "", "AI"), Ok("your niche"));
+        assert_eq!(draft_source("  ", "", "  ", "  law  "), Ok("your niche"));
+        let empty = draft_source("", "", "", "");
+        assert!(empty.is_err());
+        assert!(
+            empty
+                .unwrap_err()
+                .contains("Settings → WHAT YOU WRITE ABOUT")
+        );
     }
 }
