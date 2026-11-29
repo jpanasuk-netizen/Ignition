@@ -32,8 +32,50 @@ pub(crate) struct LoopUi {
     pub(crate) open_all_steps: bool,
     pub(crate) busy: HashSet<String>,
     pub(crate) note: String,
+    /// Subtopics whose full idea list is unfolded. The library holds ~24
+    /// ideas per subtopic; showing six keeps typing in Point A/B from
+    /// re-rendering a thousand elements per keystroke.
+    pub(crate) expanded_subs: HashSet<(usize, usize)>,
+    suggest_index: usize,
     flags: RefCell<Option<FlagCache>>,
 }
+
+/// Ready-made audience transformations. Clicking Suggest drops the next pair
+/// into Point A/Point B; every field stays editable after.
+const POINT_SUGGESTIONS: &[(&str, &str)] = &[
+    (
+        "Confused by {niche}, consuming without shipping",
+        "Shipping useful {niche} work every week, with proof",
+    ),
+    (
+        "Working hard in {niche} with nothing to show for it",
+        "A visible body of {niche} work that opens doors",
+    ),
+    (
+        "Copying whatever everyone else in {niche} does",
+        "A point of view in {niche} that people seek out",
+    ),
+    (
+        "Stuck reading about {niche} instead of doing it",
+        "Teaching {niche} back to a small, loyal audience",
+    ),
+    (
+        "Burnt out chasing every {niche} trend",
+        "A calm weekly {niche} system that compounds",
+    ),
+    (
+        "Good at {niche} but completely invisible",
+        "Known by name for {niche} by exactly the right people",
+    ),
+    (
+        "Starting over in {niche} every month",
+        "One {niche} project that grows for years",
+    ),
+    (
+        "Afraid to post about {niche} in public",
+        "Posting about {niche} daily without overthinking it",
+    ),
+];
 
 impl LoopUi {
     pub(crate) fn load(root: &Path, writable: bool) -> Self {
@@ -136,6 +178,24 @@ impl TrendsDesk {
         self.dk.map.swap_points();
         self.save_map();
         self.dk.note = "Swapped Point A and Point B.".into();
+    }
+
+    /// Drop the next ready-made audience transformation into Point A/B. The
+    /// fields stay editable — a suggestion is a starting point, not a rule.
+    pub(crate) fn map_suggest_points(&mut self) {
+        let (before, after) = POINT_SUGGESTIONS[self.dk.suggest_index % POINT_SUGGESTIONS.len()];
+        self.dk.suggest_index += 1;
+        let niche = self.settings.focus.trim();
+        let niche = if niche.is_empty() { "your niche" } else { niche };
+        self.dk.map.point_a = before.replace("{niche}", niche);
+        self.dk.map.point_b = after.replace("{niche}", niche);
+        self.save_map();
+        let n = self.dk.suggest_index % POINT_SUGGESTIONS.len();
+        self.dk.note = format!(
+            "Suggestion {} of {} — click Suggest again for another, or edit the words.",
+            n + 1,
+            POINT_SUGGESTIONS.len()
+        );
     }
 
     // ── content map actions ────────────────────────────────────────────────

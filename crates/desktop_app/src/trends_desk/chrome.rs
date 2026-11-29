@@ -1042,31 +1042,37 @@ impl TrendsDesk {
         cx.notify();
     }
 
-    pub(crate) fn field_chip(
-        &self,
-        id: &'static str,
-        label: &str,
-        value: &str,
-        field: Field,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
-        let active = self.field == Some(field);
-        let shown = if value.is_empty() {
-            format!("{label}: click to edit")
-        } else {
-            format!("{label}: {value}")
-        };
-        button(
-            id,
-            shown,
-            active,
-            cx.listener(move |this, _, window, cx| {
+        /// A small labelled field. Clicking it starts editing: the chip becomes
+        /// an input-style box and a blinking caret shows where typing lands, so
+        /// "is this editable?" never has to be guessed.
+        pub(crate) fn field_chip(
+            &self,
+            id: &'static str,
+            label: &str,
+            value: &str,
+            field: Field,
+            cx: &mut Context<Self>,
+        ) -> gpui_kit::AnyElement {
+            let active = self.field == Some(field);
+            let shown = if active {
+                // The caret rides at the end, where every chip keystroke lands.
+                let caret = if self.caret_blink_on { "▏" } else { "" };
+                if value.is_empty() {
+                    format!("{label}: type here{caret}")
+                } else {
+                    format!("{label}: {value}{caret}")
+                }
+            } else if value.is_empty() {
+                format!("{label} — click to edit")
+            } else {
+                format!("{label}: {value}")
+            };
+            button(id, shown, active, cx.listener(move |this, _, window, cx| {
                 this.field = Some(field);
                 this.focus_handle.focus(window, cx);
                 cx.notify();
-            }),
-        )
-    }
+            }))
+        }
 
     pub(crate) fn footer(&self) -> gpui_kit::AnyElement {
         div()

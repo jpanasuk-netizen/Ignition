@@ -143,8 +143,20 @@ impl TrendsDesk {
                         &map.point_b,
                         Field::MapPointB,
                         cx,
+                    ))
+                    .child(button(
+                        "desk-map-suggest",
+                        "Suggest a pair",
+                        false,
+                        cx.listener(|this, _, _, cx| {
+                            this.map_suggest_points();
+                            cx.notify();
+                        }),
                     )),
             )
+            .child(muted(
+                "Point A is where your reader is stuck today; Point B is where you take them. Both go into every AI draft, so keep them specific — click either box to edit, or press Suggest for a ready-made pair.",
+            ))
             .child(checks)
             .child(add_row)
             .child(muted(
@@ -239,7 +251,17 @@ impl TrendsDesk {
                             }),
                         )),
                 );
-            for (i, idea) in sub.ideas.iter().enumerate() {
+            // Six at a time: the full library is ~24 ideas per subtopic, and
+            // re-rendering all of them per keystroke in Point A/B is what
+            // made the tab feel like it was thinking.
+            const VISIBLE_IDEAS: usize = 6;
+            let expanded = self.dk.expanded_subs.contains(&(t, s));
+            let shown = if expanded {
+                sub.ideas.len()
+            } else {
+                sub.ideas.len().min(VISIBLE_IDEAS)
+            };
+            for (i, idea) in sub.ideas.iter().take(shown).enumerate() {
                 let drafted = idea.draft_id.is_some();
                 block = block.child(
                     div()
@@ -282,6 +304,24 @@ impl TrendsDesk {
                             }),
                         )),
                 );
+            }
+            if sub.ideas.len() > VISIBLE_IDEAS {
+                let (t_open, s_open) = (t, s);
+                block = block.child(button(
+                    SharedString::from(format!("desk-map-idea-more-{t}-{s}")),
+                    if expanded {
+                        "Show fewer".to_string()
+                    } else {
+                        format!("Show all {} ideas", sub.ideas.len())
+                    },
+                    expanded,
+                    cx.listener(move |this, _, _, cx| {
+                        if !this.dk.expanded_subs.remove(&(t_open, s_open)) {
+                            this.dk.expanded_subs.insert((t_open, s_open));
+                        }
+                        cx.notify();
+                    }),
+                ));
             }
             card = card.child(block);
         }
