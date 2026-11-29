@@ -157,6 +157,18 @@ CREATE TABLE IF NOT EXISTS activity (
     at_unix     INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_activity_time ON activity(at_unix);
+
+-- Posts Jeremy actually published. The source of truth for the streak and for
+-- growth: keyed on card_id so a double receipt cannot duplicate it.
+CREATE TABLE IF NOT EXISTS published (
+    card_id     TEXT PRIMARY KEY,
+    account_id  TEXT NOT NULL DEFAULT '',
+    text        TEXT NOT NULL DEFAULT '',
+    url         TEXT NOT NULL DEFAULT '',
+    source      TEXT NOT NULL DEFAULT '',
+    published_unix INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_published_time ON published(published_unix);
 ";
 
 fn open(root: &Path) -> rusqlite::Result<Connection> {
@@ -707,6 +719,128 @@ pub fn competitor_growth(root: &Path, handle: &str) -> Option<(i64, i64, i64)> {
     .ok()
 }
 
+// ─── published ───────────────────────────────────────────────────────────
+
+/// Record a post Jeremy published. One row per card, so a double receipt is
+/// harmless.
+pub fn record_published(
+    root: &Path,
+    card_id: &str,
+    account_id: &str,
+    text: &str,
+    url: &str,
+    source: &str,
+    now: i64,
+) {
+    if let Ok(conn) = open(root) {
+        let _ = conn.execute(
+            "INSERT INTO published(card_id, account_id, text, url, source, published_unix)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(card_id) DO UPDATE SET
+                url = excluded.url, published_unix = excluded.published_unix",
+            params![card_id, account_id, text, url, source, now],
+        );
+    }
+}
+
+/// (card_id, url, text, account_id) for everything published since `since_unix`.
+pub fn published_since(root: &Path, since_unix: i64) -> Vec<(String, String, String, String)> {
+    let mut out = Vec::new();
+    let Ok(conn) = open(root) else {
+        return out;
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT card_id, url, text, account_id FROM published
+         WHERE published_unix >= ?1 ORDER BY published_unix DESC",
+    ) else {
+        return out;
+    };
+    if let Ok(rows) = stmt.query_map(params![since_unix], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+        ))
+    }) {
+        out.extend(rows.flatten());
+    }
+    out
+}
+
+/// Distinct local days with published activity, newest first.
+pub fn published_days(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let Ok(conn) = open(root) else {
+        return out;
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT DISTINCT date(published_unix, 'unixepoch', 'localtime') AS day
+         FROM published ORDER BY day DESC",
+    ) else {
+        return out;
+    };
+    if let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0)) {
+        out.extend(rows.flatten());
+    }
+    out
+}
+
+/// Posts still worth replying to: seen since `since_unix`, from the `posts`
+/// table, as full `SourcePost`s so the existing ranking can score them.
+pub fn recent_posts(root: &Path, since_unix: i64) -> Option<Vec<crate::trends_desk::domain::SourcePost>> {
+    let conn = open(root).ok()?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT card_id, author, author_name, text, url, likes, reposts, replies, views, created_at
+             FROM posts WHERE last_seen_unix >= ?1 ORDER BY last_seen_unix DESC LIMIT 200",
+        )
+        .ok()?;
+    let rows = stmt
+        .query_map(params![since_unix], |row| {
+            let created: String = row.get(9)?;
+            Ok(crate::trends_desk::domain::SourcePost {
+                id: row.get(0)?,
+                author: row.get(1)?,
+                author_name: row.get(2)?,
+                text: row.get(3)?,
+                url: row.get(4)?,
+                source_url: row.get::<_, String>(4)?,
+                likes: row.get::<_, i64>(5)? as u64,
+                reposts: row.get::<_, i64>(6)? as u64,
+                replies: row.get::<_, i64>(7)? as u64,
+                views: row.get::<_, i64>(8)? as u64,
+                created_at: Some(created).filter(|value| !value.is_empty()),
+                ..crate::trends_desk::domain::SourcePost::default()
+            })
+        })
+        .ok()?;
+    let mut out = Vec::new();
+    for row in rows.flatten() {
+        out.push(row);
+    }
+    Some(out)
+}
+
+/// (card_id, likes, reposts, replies, views) from the `posts` row for a card.
+pub fn latest_counts(root: &Path, card_id: &str) -> Option<(String, i64, i64, i64, i64)> {
+    let conn = open(root).ok()?;
+    conn.query_row(
+        "SELECT card_id, likes, reposts, replies, views FROM posts WHERE card_id = ?1",
+        params![card_id],
+        |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, i64>(4)?,
+            ))
+        },
+    )
+    .ok()
+}
+
 // ─── activity ─────────────────────────────────────────────────────────────
 
 pub fn log_activity(root: &Path, kind: &str, detail: &str, now: i64) {
@@ -777,6 +911,51 @@ mod tests {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
         assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn published_round_trips_and_dedupes_by_card() {
+        let dir = tempfile::tempdir().unwrap();
+        record_published(dir.path(), "1", "me", "hello", "https://x.com/i/status/1", "studio", 1_000);
+        record_published(dir.path(), "1", "me", "hello", "https://x.com/i/status/1", "studio", 1_001);
+        let rows = published_since(dir.path(), 0);
+        assert_eq!(rows.len(), 1, "one row per card, not per click");
+        assert_eq!(rows[0].0, "1");
+        assert_eq!(rows[0].1, "https://x.com/i/status/1");
+    }
+
+    #[test]
+    fn published_days_are_distinct_local_dates() {
+        let dir = tempfile::tempdir().unwrap();
+        record_published(dir.path(), "1", "me", "a", "u1", "studio", 1_700_000_000);
+        record_published(dir.path(), "2", "me", "b", "u2", "studio", 1_700_000_100);
+        record_published(dir.path(), "3", "me", "c", "u3", "studio", 1_699_900_000);
+        let days = published_days(dir.path());
+        assert_eq!(days.len(), 2, "two local days: {days:?}");
+        assert!(days[0] > days[1], "newest first");
+    }
+
+    #[test]
+    fn latest_counts_reads_the_posts_row() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::trends_desk::db::save_posts(
+            dir.path(),
+            &[crate::trends_desk::domain::SourcePost {
+                id: "42".into(),
+                author: "ada".into(),
+                text: "hi".into(),
+                url: "https://x.com/ada/status/42".into(),
+                likes: 7,
+                reposts: 2,
+                replies: 3,
+                views: 900,
+                ..crate::trends_desk::domain::SourcePost::default()
+            }],
+            5,
+        );
+        let got = latest_counts(dir.path(), "42").expect("counts");
+        assert_eq!((got.1, got.2, got.3, got.4), (7, 2, 3, 900));
+        assert!(latest_counts(dir.path(), "missing").is_none());
     }
 
     #[test]

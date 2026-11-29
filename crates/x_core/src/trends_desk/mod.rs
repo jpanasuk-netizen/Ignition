@@ -21,6 +21,7 @@ mod lifecycle;
 mod linked;
 mod log;
 mod media;
+pub mod ignition;
 pub mod mc_schema;
 mod pack;
 mod parse;
