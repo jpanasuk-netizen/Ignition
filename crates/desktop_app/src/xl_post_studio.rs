@@ -167,6 +167,9 @@ pub(crate) fn publish_status_line(elapsed_secs: u64) -> String {
 /// that, say it in the same breath as the error, not in a docs page.
 pub(crate) fn publish_failure_hint(error: &str) -> String {
     let lower = error.to_lowercase();
+    if lower.contains("selector not found") || lower.contains("tweettextarea") {
+        return " OpenCLI never found X's compose box — it already retried once automatically. If this repeats, check the Ignition Chrome window for a stuck dialog, or update OpenCLI (a v2.0 is available).".to_string();
+    }
     let rejected = [
         "duplicate",
         "rate limit",

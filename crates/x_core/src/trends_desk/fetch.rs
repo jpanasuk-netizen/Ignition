@@ -520,7 +520,15 @@ pub fn post_reply_opencli(
         "-f".into(),
         "json".into(),
     ];
-    let stdout = run_opencli_bg_json(bin, runner, &args, Duration::from_secs(180))?;
+    let stdout = match run_opencli_bg_json(bin, runner, &args, Duration::from_secs(180)) {
+        Ok(stdout) => stdout,
+        Err(error) if is_transient_selector_error(&error) => {
+            std::thread::sleep(Duration::from_millis(1500));
+            run_opencli_bg_json(bin, runner, &args, Duration::from_secs(180))
+                .map_err(|again| format!("{again} (retried once after the compose box missed)"))?
+        }
+        Err(error) => return Err(error),
+    };
     if let Some(url) = super::pack::status_urls(stdout.trim())
         .into_iter()
         .find(|url| url != target_url)
@@ -582,7 +590,15 @@ pub fn post_tweet_opencli(
         args.push("background".into());
         args.push("-f".into());
         args.push("json".into());
-        let stdout = run_opencli_bg_json(bin, runner, &args, budget)?;
+        let stdout = match run_opencli_bg_json(bin, runner, &args, budget) {
+            Ok(stdout) => stdout,
+            Err(error) if is_transient_selector_error(&error) => {
+                std::thread::sleep(Duration::from_millis(1500));
+                run_opencli_bg_json(bin, runner, &args, budget)
+                    .map_err(|again| format!("{again} (retried once after the compose box missed)"))?
+            }
+            Err(error) => return Err(error),
+        };
         let maybe_url = post_status_url_from_stdout(&stdout).filter(|url| {
             previous_url
                 .as_deref()
@@ -602,6 +618,14 @@ pub fn post_tweet_opencli(
     } else {
         Ok("post receipt · published".into())
     }
+}
+
+/// A compose-box miss ("selector not found") is transient: X sometimes loads
+/// the composer late or hides it behind a dialog. The session itself is fine
+/// when whoami answers, so one silent retry fixes the common case.
+pub fn is_transient_selector_error(error: &str) -> bool {
+    let lower = error.to_lowercase();
+    lower.contains("selector not found") || lower.contains("tweettextarea")
 }
 
 /// Part `posted_part` went out but its link never came back, so the rest of
@@ -1012,6 +1036,20 @@ mod tests {
         assert!(error.contains("NOT sent"), "{error}");
         assert!(error.contains("duplicate"), "{error}");
         assert!(error.contains("{\"ok\":true}"), "reply snippet included: {error}");
+    }
+
+    /// A compose-box miss is transient and gets one automatic retry; other
+    /// failures must not be retried blindly.
+    #[test]
+    fn selector_misses_are_transient_other_errors_are_not() {
+        assert!(is_transient_selector_error(
+            "error: selector not found: [data-testid='tweetTextArea_0']"
+        ));
+        assert!(is_transient_selector_error("Selector Not Found: thing"));
+        assert!(!is_transient_selector_error(
+            "error: rate limit exceeded"
+        ));
+        assert!(!is_transient_selector_error(""));
     }
 
     fn config(dir: &std::path::Path) -> XConfig {
