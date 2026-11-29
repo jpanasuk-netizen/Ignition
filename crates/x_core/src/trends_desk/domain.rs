@@ -1171,6 +1171,7 @@ pub fn column_count_for_width(width: f32) -> usize {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
+    Ignition,
     Columns,
     PostStudio,
     History,
@@ -1184,6 +1185,7 @@ pub enum Surface {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Nav {
+    Ignition,
     Columns,
     PostStudio,
     History,
@@ -1204,6 +1206,7 @@ pub fn nav_click_reaches(click_y: f32, nav_top: f32, nav_bottom: f32, popout_top
 
 pub fn surface_after_nav(_current: Surface, nav: Nav) -> Surface {
     match nav {
+        Nav::Ignition => Surface::Ignition,
         Nav::Columns => Surface::Columns,
         Nav::PostStudio => Surface::PostStudio,
         Nav::History => Surface::History,

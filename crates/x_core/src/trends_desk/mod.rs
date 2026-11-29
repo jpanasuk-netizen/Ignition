@@ -126,7 +126,7 @@ pub use pack::{
     read_composer, refresh_due, refresh_is_search_only, remember_saved_take, remember_take,
     replied_badge, reply_link, reply_receipt, rewrite_draft, save_pack, saved_drafts_label,
     search_edit, search_label, search_page_name, sends_on_key, should_auto_refresh, sort_by_heat,
-    status_id,
+    status_id, status_id_from_url,
 };
 pub use parse::{
     ParseError, as_post_list, parse_json_blob, posts_from_stdout, unwrap_opencli_data,

@@ -497,6 +497,7 @@ impl TrendsDesk {
         };
         let media = self.studio.media.clone();
         let bin = self.config.opencli_bin.clone();
+        let published_text = parts.join("\n---\n");
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -510,6 +511,24 @@ impl TrendsDesk {
                     Ok(receipt) => {
                         let url = termy_x::trends_desk::reply_link(&receipt);
                         desk.studio.published_url = url.clone();
+                        // Durable record: this is what the streak and the
+                        // growth charts read.
+                        let card_id = url
+                            .as_deref()
+                            .and_then(termy_x::trends_desk::status_id_from_url)
+                            .unwrap_or_default();
+                        if !card_id.is_empty() {
+                            termy_x::trends_desk::mc_schema::record_published(
+                                &desk.data_root,
+                                &card_id,
+                                &desk.settings.reply_as,
+                                &published_text,
+                                url.as_deref().unwrap_or_default(),
+                                "studio",
+                                termy_x::time::unix_now(),
+                            );
+                        }
+                        desk.refresh_ignition(cx);
                         desk.studio.status = match url {
                             Some(link) => format!("Posted ✓ {link}"),
                             None => "Posted ✓".into(),

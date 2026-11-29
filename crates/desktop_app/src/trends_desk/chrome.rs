@@ -271,6 +271,13 @@ impl TrendsDesk {
             .px(px(16.0))
             .py(px(8.0))
             .child(nav_button(
+                "desk-nav-ignition",
+                "Ignition",
+                current == Surface::Ignition,
+                cx,
+                Nav::Ignition,
+            ))
+            .child(nav_button(
                 "desk-nav-columns",
                 "Reply Feed",
                 current == Surface::Columns,

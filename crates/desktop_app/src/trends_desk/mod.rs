@@ -167,6 +167,9 @@ pub struct TrendsDesk {
     pub(crate) hook_choice: Option<u8>,
     pub(crate) hook_picks: Vec<u8>,
     pub(crate) hook_picks_for: String,
+    /// The Ignition brief, computed off the UI thread and cached here.
+    pub(crate) ignition: Option<termy_x::trends_desk::ignition::IgnitionBrief>,
+    pub(crate) ignition_busy: bool,
     pub(crate) hook_menu: bool,
     pub(crate) stream_take: String,
     pub(crate) more_take: bool,
@@ -269,7 +272,7 @@ impl TrendsDesk {
             focus_text: settings.focus.clone(),
             settings,
             columns,
-            surface: Surface::Columns,
+            surface: Surface::Ignition,
             field: None,
             filter_text: String::new(),
             topic_name: String::new(),
@@ -359,6 +362,8 @@ impl TrendsDesk {
             hook_choice: None,
             hook_picks: Vec::new(),
             hook_picks_for: String::new(),
+            ignition: None,
+            ignition_busy: false,
             hook_menu: false,
             stream_take: String::new(),
             more_take: false,
@@ -398,6 +403,32 @@ impl TrendsDesk {
         desk
     }
 
+    /// Recompute the Ignition brief. Captures a metric snapshot first, then
+    /// reads the whole brief, all off the UI thread.
+    pub(crate) fn refresh_ignition(&mut self, cx: &mut Context<Self>) {
+        if self.ignition_busy {
+            return;
+        }
+        self.ignition_busy = true;
+        let root = self.data_root.clone();
+        cx.spawn(async move |this, cx| {
+            let brief = cx
+                .background_executor()
+                .spawn(async move {
+                    let now = termy_x::time::unix_now();
+                    termy_x::trends_desk::ignition::capture(&root, now);
+                    termy_x::trends_desk::ignition::brief(&root, now)
+                })
+                .await;
+            let _ = this.update(cx, |desk, cx| {
+                desk.ignition = Some(brief);
+                desk.ignition_busy = false;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn client(&self) -> OpenCliDesk {
         OpenCliDesk::new(&self.config, Arc::new(SystemRunner))
     }
@@ -425,9 +456,29 @@ impl TrendsDesk {
         self.spawn_probe(cx);
         self.spawn_daily(cx);
         self.spawn_refresh(cx);
+        self.refresh_ignition(cx);
+        self.spawn_ignition_capture(cx);
         self.spawn_follow(cx);
         self.probe_hermes_models(cx);
         self.seed_agent_file();
+    }
+
+    /// Hourly metric capture plus a brief refresh, so "did it work" fills in
+    /// while the window stays open. The first capture happens in
+    /// `refresh_ignition` on open.
+    fn spawn_ignition_capture(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(60 * 60))
+                    .await;
+                let _ = this.update(cx, |desk, cx| {
+                    desk.refresh_ignition(cx);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
     fn fetch_empty_subjects(&mut self, cx: &mut Context<Self>) {
@@ -1349,6 +1400,7 @@ impl Render for TrendsDesk {
                         .relative()
                         .child(self.reader_bar(cx))
                         .child(match surface {
+                            Surface::Ignition => self.ignition_view(cx),
                             Surface::Columns => self.columns_view(width, per_row, cx),
                             Surface::PostStudio => self.studio_view(cx),
                             Surface::History => self.history_view(cx),
@@ -1387,6 +1439,8 @@ mod chrome;
 mod xl_agents;
 #[path = "../xl_autoscroll.rs"]
 mod xl_autoscroll;
+#[path = "../xl_ignition_view.rs"]
+mod xl_ignition_view;
 #[path = "../xl_loop.rs"]
 mod xl_loop;
 #[path = "../xl_media.rs"]

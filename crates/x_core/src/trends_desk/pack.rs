@@ -301,6 +301,11 @@ pub fn status_urls(body: &str) -> Vec<String> {
     found
 }
 
+/// The numeric status id in a post URL, or empty. Used to key `published`.
+pub fn status_id_from_url(url: &str) -> Option<String> {
+    status_id(url)
+}
+
 /// Parent id and URL stay separate from the reply OpenCLI actually created.
 pub fn reply_receipt(parent_id: &str, parent_url: &str, body: &str) -> ReplyMark {
     let parent_id = status_id(parent_url)
