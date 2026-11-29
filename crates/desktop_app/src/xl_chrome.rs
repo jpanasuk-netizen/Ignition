@@ -50,9 +50,13 @@ fn migrate_legacy_profile(legacy: &Path, dir: &Path) -> bool {
     filled > 0
 }
 
-/// Copy files that are missing (or empty) at the destination. Returns how
+/// Copy files that are missing or smaller at the destination. Returns how
 /// many were written. Locked files are skipped, not fatal: the next launch
 /// retries them once Chrome has let go.
+///
+/// Size matters, not just existence: an interrupted first pass can leave a
+/// freshly-created placeholder cookie store that exists but holds no login.
+/// Ignoring it is why a "successful" copy could still read as signed out.
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<usize> {
     let mut copied = 0usize;
     std::fs::create_dir_all(to)?;
@@ -63,10 +67,11 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<usize> {
             copied += copy_dir(&source, &target).unwrap_or(0);
             continue;
         }
-        let already = std::fs::metadata(&target)
-            .map(|meta| meta.len() > 0)
-            .unwrap_or(false);
-        if already {
+        let (src_len, dst_len) = (
+            std::fs::metadata(&source).map(|m| m.len()).unwrap_or(0),
+            std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0),
+        );
+        if dst_len >= src_len && dst_len > 0 {
             continue;
         }
         if std::fs::copy(&source, &target).is_ok() {
@@ -204,6 +209,29 @@ mod tests {
             std::fs::read(dir.join("Local State")).unwrap(),
             b"current",
             "the live profile wins"
+        );
+    }
+
+    /// The exact failure seen in production: the first pass created a small,
+    /// empty cookie store at the new location, so "the file exists" was true
+    /// while the X sign-in was gone. A smaller destination must be replaced.
+    #[test]
+    fn a_placeholder_cookie_store_is_replaced_by_the_real_one() {
+        let base = tempfile::tempdir().unwrap();
+        let legacy = base.path().join("Termy XL").join("desk-chrome");
+        let dir = base.path().join("Ignition").join("desk-chrome");
+        std::fs::create_dir_all(legacy.join("Default").join("Network")).unwrap();
+        std::fs::create_dir_all(dir.join("Default").join("Network")).unwrap();
+        let real = vec![7u8; 4096];
+        std::fs::write(legacy.join("Default").join("Network").join("Cookies"), &real).unwrap();
+        std::fs::write(dir.join("Default").join("Network").join("Cookies"), b"empty").unwrap();
+
+        migrate_legacy_profile(&legacy, &dir);
+
+        assert_eq!(
+            std::fs::read(dir.join("Default").join("Network").join("Cookies")).unwrap(),
+            real,
+            "the real cookie store wins over a placeholder"
         );
     }
 
