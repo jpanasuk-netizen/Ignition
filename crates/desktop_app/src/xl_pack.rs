@@ -111,8 +111,7 @@ impl TrendsDesk {
     pub(crate) fn now_unix() -> i64 {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0)
+            .map_or(0, |d| d.as_secs() as i64)
     }
 
     pub(crate) fn visible_posts<'a>(&self, column: &'a ColumnUi) -> Vec<&'a SourcePost> {
@@ -179,7 +178,7 @@ impl TrendsDesk {
                 id: post.id.clone(),
                 url: post.url.clone(),
                 author: post.author.clone(),
-                text: post.text.clone(),
+                text: post.text,
                 note: String::new(),
             });
         }
@@ -529,8 +528,8 @@ impl TrendsDesk {
         _per_row: usize,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
-        if self.board == "xpanel" {
-            if let Some(panel) = &self.x_panel {
+        if self.board == "xpanel"
+            && let Some(panel) = &self.x_panel {
                 return div()
                     .size_full()
                     .flex()
@@ -547,7 +546,6 @@ impl TrendsDesk {
                     .child(div().flex_1().min_h(px(0.0)).child(panel.clone()))
                     .into_any_element();
             }
-        }
         let index = self
             .columns
             .iter()
@@ -668,12 +666,12 @@ impl TrendsDesk {
                             if column.view.phase == Phase::Loading && visible.is_empty() {
                                 list = list.child(status_row(
                                     "Loading takes…",
-                                    refresh_button(topic_id.clone(), cx),
+                                    refresh_button(topic_id, cx),
                                 ));
                             } else if column.view.phase == Phase::Error && visible.is_empty() {
                                 list = list.child(status_row(
                                     &column.view.banner,
-                                    refresh_button(topic_id.clone(), cx),
+                                    refresh_button(topic_id, cx),
                                 ));
                             } else if visible.is_empty() {
                                 list = list.child(
@@ -684,7 +682,7 @@ impl TrendsDesk {
                                         .gap(px(8.0))
                                         .h(px(36.0))
                                         .child("No results yet. Search for a topic.")
-                                        .child(refresh_button(topic_id.clone(), cx)),
+                                        .child(refresh_button(topic_id, cx)),
                                 );
                             }
                             if hidden > 0 {
@@ -872,7 +870,7 @@ fn sort_toggle(
                     ),
                     posts: kept,
                     posts_cached: true,
-                    query: query.clone(),
+                    query,
                 };
                 this.start_run(std::slice::from_ref(&topic_id), cx);
             }

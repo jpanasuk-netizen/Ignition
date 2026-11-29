@@ -81,10 +81,10 @@ impl TrendsDesk {
             return;
         }
         self.close_hooked = true;
-        let entity = cx.entity().clone();
+        let entity = cx.entity();
         window.on_window_should_close(cx, move |window, cx| {
             termy_x::trends_desk::note_exit_reason("window close requested");
-            let _ = entity.update(cx, |desk, _| {
+            entity.update(cx, |desk, _| {
                 termy_x::trends_desk::append_desk_log(
                     &desk.data_root,
                     &termy_x::trends_desk::exit_log_line(

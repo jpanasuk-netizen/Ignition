@@ -1107,10 +1107,7 @@ impl TrendsDesk {
                             .text_size(px(11.0))
                             .text_color(rgb(TX_SECONDARY))
                             .whitespace_normal()
-                            .child(format!(
-                                "{}",
-                                s.method.short_help()
-                            )),
+                            .child(s.method.short_help().to_string()),
                     )
                     .child(tone_row)
                     .children(
@@ -1289,14 +1286,12 @@ impl TrendsDesk {
     pub fn select_all_active(&mut self) {
         if self.field == Some(Field::StudioBody) {
             self.studio.editor.select_all();
-        } else if self.popout.as_ref().is_some_and(|pop| pop.open)
-            || self.surface == Surface::Draft
-        {
-            if let Some(mut editor) = self.reply_edit.clone() {
+        } else if (self.popout.as_ref().is_some_and(|pop| pop.open)
+            || self.surface == Surface::Draft)
+            && let Some(mut editor) = self.reply_edit.clone() {
                 editor.select_all();
                 self.reply_edit = Some(editor);
             }
-        }
     }
 
     pub(crate) fn edit_active_field_key(

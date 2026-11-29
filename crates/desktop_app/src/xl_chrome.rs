@@ -68,8 +68,8 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<usize> {
             continue;
         }
         let (src_len, dst_len) = (
-            std::fs::metadata(&source).map(|m| m.len()).unwrap_or(0),
-            std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0),
+            std::fs::metadata(&source).map_or(0, |m| m.len()),
+            std::fs::metadata(&target).map_or(0, |m| m.len()),
         );
         if dst_len >= src_len && dst_len > 0 {
             continue;

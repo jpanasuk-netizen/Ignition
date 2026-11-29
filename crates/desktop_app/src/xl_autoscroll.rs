@@ -236,8 +236,7 @@ impl TrendsDesk {
         let now = Instant::now();
         let dt = self
             .autoscroll_tick_at
-            .map(|at| now.saturating_duration_since(at).as_secs_f32())
-            .unwrap_or(TICK_MS as f32 / 1000.0)
+            .map_or(TICK_MS as f32 / 1000.0, |at| now.saturating_duration_since(at).as_secs_f32())
             .clamp(0.0, 0.05);
         self.autoscroll_tick_at = Some(now);
         let (dx, dy) = scroll.tick_delta(dt);

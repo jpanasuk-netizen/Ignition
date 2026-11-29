@@ -22,8 +22,7 @@ pub(crate) fn snapped_frame(cx: &App) -> termy_x::trends_desk::DeskFrame {
     let monitor = monitor_rect_app(cx);
     let root = termy_x::trends_desk::termy_xl_data_root();
     let docked = termy_x::trends_desk::DeskStore::open_isolated(&root)
-        .map(|store| store.load_settings().docked)
-        .unwrap_or(true);
+        .map_or(true, |store| store.load_settings().docked);
     ensure_location_hook(&root);
     let host = seen_host();
     let (snap, line) = termy_x::trends_desk::attach_plan(host.as_ref(), monitor, true, docked);
@@ -81,13 +80,12 @@ pub(crate) fn monitor_rect(window: &Window, cx: &App) -> WindowRect {
 pub(crate) fn monitor_rect_app(cx: &App) -> WindowRect {
     cx.displays()
         .first()
-        .map(|display| rect_from_bounds(display.visible_bounds()))
-        .unwrap_or(WindowRect {
+        .map_or(WindowRect {
             x: 0.0,
             y: 0.0,
             width: 3440.0,
             height: 1440.0,
-        })
+        }, |display| rect_from_bounds(display.visible_bounds()))
 }
 
 fn rect_from_bounds(bounds: gpui_kit::Bounds<gpui_kit::Pixels>) -> WindowRect {
@@ -266,7 +264,7 @@ pub(crate) fn fit_window(window: &mut Window) -> bool {
         if let Some(hwnd) = crate::native_sdk::win32_window::hwnd_for_window(window) {
             return fit_hwnd(hwnd);
         }
-        return false;
+        false
     }
     #[cfg(not(target_os = "windows"))]
     {

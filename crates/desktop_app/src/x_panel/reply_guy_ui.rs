@@ -1130,8 +1130,7 @@ impl XPanel {
                 self.desk
                     .rg
                     .source_tab
-                    .map(|tab| hit.source == tab)
-                    .unwrap_or(true)
+                    .is_none_or(|tab| hit.source == tab)
             })
             .cloned()
             .collect();

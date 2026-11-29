@@ -84,6 +84,18 @@ impl TrendsDesk {
                         mark.text = text.clone();
                         desk.pack.receipts.push(mark);
                         desk.save_pack_file();
+                        let link = termy_x::trends_desk::reply_link(&receipt)
+                            .unwrap_or_else(|| url.clone());
+                        let own_id = termy_x::trends_desk::status_id_from_url(&link)
+                            .unwrap_or_else(|| parent.clone());
+                        desk.record_send(
+                            &own_id,
+                            &text,
+                            &link,
+                            if is_reply { "reply" } else { "post" },
+                            TrendsDesk::now_unix(),
+                        );
+                        desk.spawn_metrics_fetch_back(parent.clone(), link, cx);
                         if is_reply && !parent.is_empty() {
                             desk.card_replies.insert(
                                 parent,
@@ -93,9 +105,7 @@ impl TrendsDesk {
                                 },
                             );
                         }
-                        desk.action_note = termy_x::trends_desk::reply_link(&receipt)
-                            .map(|link| format!("Posted ✓ {link}"))
-                            .unwrap_or_else(|| "Posted ✓".into());
+                        desk.action_note = termy_x::trends_desk::reply_link(&receipt).map_or_else(|| "Posted ✓".into(), |link| format!("Posted ✓ {link}"));
                     }
                     Err(error) => {
                         desk.draft_errors.insert(id, error.clone());
@@ -172,7 +182,7 @@ impl TrendsDesk {
                             .text_color(rgb(AC_GOLD))
                             .child(notice)
                             .tooltip({
-                                let full = full.clone();
+                                let full = full;
                                 move |_, cx| {
                                     cx.new(|_| HintView {
                                         text: full.clone().into(),
@@ -702,7 +712,7 @@ impl TrendsDesk {
                     .whitespace_normal()
                     .text_size(px(12.0))
                     .text_color(rgb(AC_CYAN))
-                    .child(url.clone()),
+                    .child(url),
             )
             .child(
                 div()
@@ -1063,7 +1073,7 @@ impl TrendsDesk {
         };
         self.columns.push(ColumnUi {
             view: column_from_cache(None),
-            topic: topic.clone(),
+            topic,
             cached: None,
             tags: Vec::new(),
         });

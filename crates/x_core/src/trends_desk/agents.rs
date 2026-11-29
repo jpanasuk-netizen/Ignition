@@ -787,7 +787,7 @@ fn read_user_env_raw(name: &str) -> Option<String> {
             .args(["query", r"HKCU\Environment", "/v", name])
             .output()
             .ok()?;
-        return Some(String::from_utf8_lossy(&output.stdout).to_string());
+        Some(String::from_utf8_lossy(&output.stdout).to_string())
     }
     #[cfg(not(windows))]
     {

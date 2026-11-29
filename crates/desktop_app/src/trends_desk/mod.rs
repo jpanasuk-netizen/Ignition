@@ -533,6 +533,58 @@ impl TrendsDesk {
         .detach();
     }
 
+    /// Write a successful send into desk.db so the streak, "Did it work" and
+    /// the 14-day series count it. Replies and posts from any surface go
+    /// through here — not just Post Studio.
+    pub(crate) fn record_send(&self, card_id: &str, text: &str, url: &str, source: &str, now: i64) {
+        termy_x::trends_desk::mc_schema::record_published(
+            &self.data_root,
+            card_id,
+            &self.settings.reply_as,
+            text,
+            url,
+            source,
+            now,
+        );
+    }
+
+    /// Read our own post's real counts back from its parent thread and store
+    /// them, so "Did it work" shows numbers within seconds of sending instead
+    /// of waiting for the hourly capture to happen onto a fetched row.
+    pub(crate) fn spawn_metrics_fetch_back(
+        &self,
+        parent_status_id: String,
+        own_url: String,
+        cx: &mut Context<Self>,
+    ) {
+        if parent_status_id.is_empty() || own_url.is_empty() {
+            return;
+        }
+        let config = self.config.clone();
+        let cancel = self.cancel.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    OpenCliDesk::new(&config, Arc::new(SystemRunner))
+                        .fetch_post_metrics(&parent_status_id, &own_url, &cancel)
+                })
+                .await;
+            let _ = this.update(cx, |desk, cx| {
+                if let Ok(Some(post)) = result {
+                    let now = termy_x::time::unix_now();
+                    termy_x::trends_desk::db::save_posts(
+                        &desk.data_root,
+                        std::slice::from_ref(&post),
+                        now,
+                    );
+                    desk.refresh_ignition(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// How many replies are waiting in the current Reply Feed column. Used by
     /// the Ignition panel, which should say a real number, not a guess.
     pub(crate) fn column_fresh_count(&self) -> usize {
@@ -557,7 +609,7 @@ impl TrendsDesk {
         };
         self.studio.idea = idea.title.clone();
         if self.studio.notes.trim().is_empty() {
-            self.studio.notes = idea.text.clone();
+            self.studio.notes = idea.text;
         }
         self.studio.editor = termy_x::draft_edit::ReplyEditor::new("");
         self.studio.variants.clear();
@@ -989,7 +1041,7 @@ impl TrendsDesk {
         self.reply_edit = None;
         let closed = close_editor(&pop);
         self.card_replies.insert(
-            pop.card_id.clone(),
+            pop.card_id,
             edit_reply(&ReplyPhase::Idle, closed.draft),
         );
     }
@@ -1168,15 +1220,13 @@ impl TrendsDesk {
             && (mods.control || mods.platform)
             && self.field.is_none()
             && !self.popout.as_ref().is_some_and(|pop| pop.open)
-        {
-            if let Some(text) = self.selected_copy() {
+            && let Some(text) = self.selected_copy() {
                 self.copy_text(&text, cx);
                 self.action_note = termy_x::trends_desk::copied_mark().into();
                 cx.stop_propagation();
                 cx.notify();
                 return;
             }
-        }
         self.on_key_rest(event, window, cx);
     }
 

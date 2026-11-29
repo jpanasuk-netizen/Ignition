@@ -284,8 +284,7 @@ pub fn queue_post(root: &Path, account_id: &str, text: &str, due_unix: i64, now:
          VALUES (?1, ?2, ?3, 'queued', ?4)",
         params![account_id, text, due_unix, now],
     )
-    .map(|_| conn.last_insert_rowid())
-    .unwrap_or(0)
+    .map_or(0, |_| conn.last_insert_rowid())
 }
 
 pub fn queue_len(root: &Path) -> i64 {
@@ -922,6 +921,96 @@ mod tests {
         assert_eq!(rows.len(), 1, "one row per card, not per click");
         assert_eq!(rows[0].0, "1");
         assert_eq!(rows[0].1, "https://x.com/i/status/1");
+    }
+
+    /// A reply sent from a card is a real post: once recorded it must count
+    /// toward the streak, and once its counts are read back (the fetch-back
+    /// saves it into `posts`) the capture turns that into views and likes.
+    /// This is the brief() path with a real database — it had no coverage.
+    #[test]
+    fn a_recorded_reply_counts_toward_the_brief() {
+        use crate::trends_desk::db;
+        use crate::trends_desk::domain::SourcePost;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let now = 1_796_020_800; // 2026-11-30 local Chicago, per day_key test.
+        let today = crate::trends_desk::ignition::day_key(now);
+        let yesterday = crate::trends_desk::ignition::previous_day(&today);
+
+        // The send path records with OUR status id, extracted from the link
+        // OpenCLI returned.
+        let yesterday_unix = now - 86_400;
+        record_published(
+            root,
+            "1110000000000000001",
+            "@me",
+            "great point",
+            "https://x.com/me/status/1110000000000000001",
+            "reply",
+            yesterday_unix,
+        );
+        record_published(
+            root,
+            "2220000000000000002",
+            "@me",
+            "same",
+            "https://x.com/me/status/2220000000000000002",
+            "reply",
+            now,
+        );
+
+        // Recording alone is already enough for the streak.
+        let brief = crate::trends_desk::ignition::brief(root, now);
+        assert_eq!(
+            brief.streak_days, 2,
+            "yesterday + today, from replies: got {}",
+            brief.streak_days
+        );
+        assert!(brief.did_it_work.yesterday.is_none(), "no counts read back yet");
+
+        // The fetch-back saves our replies into posts with real counts, the
+        // way the thread read does.
+        let own = SourcePost {
+            id: "1110000000000000001".into(),
+            author: "me".into(),
+            text: "great point".into(),
+            url: "https://x.com/me/status/1110000000000000001".into(),
+            likes: 12,
+            views: 340,
+            replies: 1,
+            ..SourcePost::default()
+        };
+        db::save_posts(root, &[own], yesterday_unix);
+
+        let captured = crate::trends_desk::ignition::capture(root, now);
+        assert_eq!(captured, 1, "only the reply with read-back counts snapshots");
+
+        let brief = crate::trends_desk::ignition::brief(root, now);
+        // Metrics count on the day they were captured: the fetch-back ran
+        // today, so yesterday's reply shows on today's bar.
+        let today_bar = &brief.did_it_work.series[13];
+        assert_eq!(today_bar.day, today);
+        assert_eq!(today_bar.views, 340);
+        assert_eq!(today_bar.likes, 12);
+        assert_eq!(today_bar.posts, 1);
+        assert!(brief.did_it_work.yesterday.is_none(), "no capture ran yesterday");
+        assert_eq!(brief.did_it_work.series[12].day, yesterday);
+        assert_eq!(brief.did_it_work.series[12].views, 0);
+    }
+
+    /// An empty desk must still hand back a usable brief: 14 zero bars, no
+    /// streak, and no invented history.
+    #[test]
+    fn an_empty_desk_still_produces_a_valid_brief() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = 1_796_020_800;
+        let brief = crate::trends_desk::ignition::brief(dir.path(), now);
+        assert_eq!(brief.streak_days, 0);
+        assert!(brief.did_it_work.yesterday.is_none());
+        assert_eq!(brief.did_it_work.series.len(), 14);
+        assert!(brief.did_it_work.series.iter().all(|day| day.views == 0));
+        assert_eq!(brief.did_it_work.window_7, None, "no fake trend without history");
     }
 
     #[test]

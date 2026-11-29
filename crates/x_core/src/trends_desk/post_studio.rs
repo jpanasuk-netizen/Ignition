@@ -372,11 +372,10 @@ fn contains_placeholder_bracket(text: &str) -> bool {
         match ch {
             '[' => start = Some(idx),
             ']' => {
-                if let Some(s) = start.take() {
-                    if idx.saturating_sub(s) >= 3 {
+                if let Some(s) = start.take()
+                    && idx.saturating_sub(s) >= 3 {
                         return true;
                     }
-                }
             }
             '\n' => start = None,
             _ => {}
@@ -396,7 +395,7 @@ pub fn analyze_post_quality(text: &str, thread: bool) -> StudioQuality {
     };
     let part_counts: Vec<usize> = parts_vec.iter().map(|part| char_count(part)).collect();
     let max_part_chars = part_counts.iter().copied().max().unwrap_or(0);
-    let first_part = parts_vec.first().map(String::as_str).unwrap_or(trimmed);
+    let first_part = parts_vec.first().map_or(trimmed, String::as_str);
     let chars = char_count(trimmed);
     let words = word_count(first_part);
     let short_opener = words > 0 && words <= SHORT_POST_WORDS;
@@ -432,11 +431,10 @@ pub fn analyze_post_quality(text: &str, thread: bool) -> StudioQuality {
         if !short_lines {
             tips.push("Break dense text into 2-4 short mobile lines for easier reading.".into());
         }
-        if !dan_koe.ready() && !invites_reply {
-            if let Some(first_missing) = dan_koe.missing().first() {
+        if !dan_koe.ready() && !invites_reply
+            && let Some(first_missing) = dan_koe.missing().first() {
                 tips.push(format!("Line 1 tip: {}", first_missing.hint()));
             }
-        }
     }
 
     StudioQuality {
@@ -566,8 +564,8 @@ pub fn hook_row_label(id: Option<u8>) -> String {
 
 pub fn run_plain_prompt_with_provider(
     provider: super::TakeProvider,
-    config: &crate::config::XConfig,
-    http: &dyn crate::io::Http,
+    _config: &crate::config::XConfig,
+    _http: &dyn crate::io::Http,
     prompt: &str,
     job_id: &str,
 ) -> Result<String, String> {

@@ -29,13 +29,12 @@ pub fn decode_entities(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut i = 0;
     while i < input.len() {
-        if input.as_bytes()[i] == b'&' {
-            if let Some((consumed, ch)) = decode_entity_at(&input[i..]) {
+        if input.as_bytes()[i] == b'&'
+            && let Some((consumed, ch)) = decode_entity_at(&input[i..]) {
                 out.push(ch);
                 i += consumed;
                 continue;
             }
-        }
         let ch = input[i..].chars().next().unwrap_or('\u{fffd}');
         out.push(ch);
         i += ch.len_utf8();

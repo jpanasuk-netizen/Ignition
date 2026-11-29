@@ -115,3 +115,38 @@ fn day_key_is_the_local_calendar_day() {
     // 06:40Z the next day is already Nov 30 locally.
     assert_eq!(day_key(1_796_020_800), "2026-11-30");
 }
+
+fn day_row(day: &str, views: u64) -> (String, i64, i64, i64, i64, i64) {
+    (day.to_string(), 1, 10, 0, 2, views as i64)
+}
+
+#[test]
+fn day_series_is_oldest_to_newest_and_zero_fills_missing_days() {
+    let daily = vec![day_row("2026-11-27", 500), day_row("2026-11-29", 900)];
+    let series = day_series(&daily, "2026-11-29", 14);
+    assert_eq!(series.len(), 14, "every day gets a bar, even zero days");
+    assert_eq!(series[13].day, "2026-11-29", "newest last");
+    assert_eq!(series[13].views, 900);
+    assert_eq!(series[12].day, "2026-11-28", "missing day is zero-filled");
+    assert_eq!(series[12].views, 0);
+    assert_eq!(series[0].day, "2026-11-16", "oldest first, 13 days back");
+    assert_eq!(series[0].views, 0);
+}
+
+#[test]
+fn day_series_caps_at_the_requested_window() {
+    let daily: Vec<_> = (0..40)
+        .map(|n| day_row(&format!("2026-11-{n:02}"), 100))
+        .collect();
+    assert_eq!(day_series(&daily, "2026-12-05", 14).len(), 14);
+}
+
+#[test]
+fn day_series_never_repeats_a_day() {
+    let daily = vec![day_row("2026-11-29", 100), day_row("2026-11-29", 200)];
+    let series = day_series(&daily, "2026-11-29", 14);
+    let mut seen = std::collections::HashSet::new();
+    for day in &series {
+        assert!(seen.insert(day.day.clone()), "duplicate day {}", day.day);
+    }
+}

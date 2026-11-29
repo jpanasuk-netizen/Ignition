@@ -297,9 +297,7 @@ pub fn action_new_id(receipt: &str) -> String {
             id.clone()
         }
         Some(serde_json::Value::Number(id)) => id
-            .as_u64()
-            .map(|id| id.to_string())
-            .unwrap_or_else(|| "none".into()),
+            .as_u64().map_or_else(|| "none".into(), |id| id.to_string()),
         _ => "none".into(),
     }
 }
@@ -854,11 +852,10 @@ pub fn own_post_id_matching(stdout: &str, text: &str) -> Option<String> {
 }
 
 fn json_id(map: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
-    if let Some(text) = map.get("id_str").and_then(serde_json::Value::as_str) {
-        if !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit()) {
+    if let Some(text) = map.get("id_str").and_then(serde_json::Value::as_str)
+        && !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit()) {
             return Some(text.to_string());
         }
-    }
     match map.get("id") {
         Some(serde_json::Value::String(text))
             if !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit()) =>
@@ -879,11 +876,10 @@ fn find_post_id(value: &serde_json::Value, wanted: &str) -> Option<String> {
                 .or_else(|| map.get("text"))
                 .and_then(serde_json::Value::as_str)
                 .map(str::trim);
-            if body == Some(wanted) {
-                if let Some(id) = json_id(map) {
+            if body == Some(wanted)
+                && let Some(id) = json_id(map) {
                     return Some(id);
                 }
-            }
             map.values().find_map(|child| find_post_id(child, wanted))
         }
         _ => None,
@@ -971,11 +967,10 @@ fn posted_receipt(stdout: &str) -> String {
     };
     let node = success_node(&value).unwrap_or(&value);
     for key in ["id", "id_str", "rest_id"] {
-        if let Some(text) = node.get(key).and_then(serde_json::Value::as_str) {
-            if !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit()) {
+        if let Some(text) = node.get(key).and_then(serde_json::Value::as_str)
+            && !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit()) {
                 return format!("Posted {text}");
             }
-        }
     }
     "Posted".into()
 }
@@ -1213,13 +1208,12 @@ pub fn prove_quote(stdout: &str, target_id: &str) -> Result<(), String> {
         return Err("Quote target is missing. Not marked sent. Nothing was retried.".into());
     }
     let trimmed = stdout.trim();
-    if let Some(message) = first_message(trimmed) {
-        if message == "Tweet posted successfully." {
+    if let Some(message) = first_message(trimmed)
+        && message == "Tweet posted successfully." {
             return Err(format!(
                 "Quote of {target_id} was not established. A normal post receipt is not a quote. Not marked sent. Nothing was retried."
             ));
         }
-    }
     prove_opencli_write(OpenCliWrite::Quote, trimmed, None)?;
     let Some(found) = quoted_target_id(trimmed) else {
         return Err(format!(
@@ -1474,7 +1468,7 @@ pub fn quote_media_preview_expr() -> &'static str {
 /// The refusal keeps the CLI's own code and message so a selector miss,
 /// a file-chooser timeout, and Chrome `-32000` stay distinguishable.
 pub fn quote_upload_read(stdout: &str, file_name: &str) -> Result<(), String> {
-    let flat = format!("{stdout}");
+    let flat = stdout.to_string();
     let lower = flat.to_ascii_lowercase();
     if lower.contains("not allowed")
         || lower.contains("-32000")
@@ -1605,8 +1599,8 @@ fn find_browser_target(value: &serde_json::Value) -> Option<ParsedBrowserTarget>
     }
     let obj = value.as_object()?;
     for key in ["targetId", "target_id", "target"] {
-        if let Some(text) = obj.get(key).and_then(serde_json::Value::as_str) {
-            if is_browser_target_id(text) {
+        if let Some(text) = obj.get(key).and_then(serde_json::Value::as_str)
+            && is_browser_target_id(text) {
                 return Some(ParsedBrowserTarget {
                     id: text.to_string(),
                     field: match key {
@@ -1616,16 +1610,14 @@ fn find_browser_target(value: &serde_json::Value) -> Option<ParsedBrowserTarget>
                     },
                 });
             }
-        }
     }
-    if let Some(text) = obj.get("page").and_then(serde_json::Value::as_str) {
-        if is_browser_target_id(text) {
+    if let Some(text) = obj.get("page").and_then(serde_json::Value::as_str)
+        && is_browser_target_id(text) {
             return Some(ParsedBrowserTarget {
                 id: text.to_string(),
                 field: "page",
             });
         }
-    }
     if let Some(found) = obj.get("data").and_then(find_browser_target) {
         let field = if found.field == "string" {
             "page"
@@ -1653,9 +1645,7 @@ pub fn quote_open_shape(stdout: &str) -> String {
         None => "absent".into(),
     };
     let page = data
-        .and_then(|item| item.get("page"))
-        .map(open_value_kind)
-        .unwrap_or_else(|| "absent".into());
+        .and_then(|item| item.get("page")).map_or_else(|| "absent".into(), open_value_kind);
     format!("open keys {top} · data {data_desc} · page {page}")
 }
 
@@ -2014,15 +2004,14 @@ fn percent_decode_lossy(value: &str) -> String {
     let mut out = Vec::new();
     let mut index = 0;
     while index < bytes.len() {
-        if bytes[index] == b'%' && index + 2 < bytes.len() {
-            if let (Some(hi), Some(lo)) =
+        if bytes[index] == b'%' && index + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) =
                 (hex_nibble(bytes[index + 1]), hex_nibble(bytes[index + 2]))
             {
                 out.push((hi << 4) | lo);
                 index += 3;
                 continue;
             }
-        }
         out.push(bytes[index]);
         index += 1;
     }
@@ -2463,9 +2452,7 @@ pub fn quote_page_script(target_id: &str, commentary: Option<&str>, inspect: boo
     let text_js = if inspect {
         "null".to_string()
     } else {
-        commentary
-            .map(js_ascii_string)
-            .unwrap_or_else(|| "null".to_string())
+        commentary.map_or_else(|| "null".to_string(), js_ascii_string)
     };
     let inspect_js = if inspect { "true" } else { "false" };
     format!(
@@ -3459,13 +3446,9 @@ fn json_if_string(value: serde_json::Value) -> serde_json::Value {
 
 fn payload_summary(value: &serde_json::Value) -> String {
     let keys = value
-        .as_object()
-        .map(|map| map.keys().take(6).cloned().collect::<Vec<_>>().join(","))
-        .unwrap_or_else(|| value_kind(value));
+        .as_object().map_or_else(|| value_kind(value), |map| map.keys().take(6).cloned().collect::<Vec<_>>().join(","));
     let data = value
-        .get("data")
-        .map(value_kind)
-        .unwrap_or_else(|| "missing".into());
+        .get("data").map_or_else(|| "missing".into(), value_kind);
     format!("payload keys {keys} · data {data}")
 }
 
@@ -3706,9 +3689,7 @@ pub fn quote_outcome(
         return Ok(());
     }
     let link = new_id
-        .filter(|id| !id.is_empty())
-        .map(|id| format!("https://x.com/i/status/{id}"))
-        .unwrap_or_else(|| "the new status".into());
+        .filter(|id| !id.is_empty()).map_or_else(|| "the new status".into(), |id| format!("https://x.com/i/status/{id}"));
     let kind = if report.composer_kind == "reply"
         || (report.quote_testids == 0 && report.status_ids.iter().any(|id| id == &target_id))
     {
@@ -3911,8 +3892,7 @@ pub fn humanize_error(raw: &str) -> String {
         let slice = &raw[start..];
         let end = slice
             .find("Post was not clicked.")
-            .map(|pos| pos + "Post was not clicked.".len())
-            .unwrap_or(slice.len());
+            .map_or(slice.len(), |pos| pos + "Post was not clicked.".len());
         return ensure_sentence(slice[..end].trim());
     }
     let extracted = extract_error_message(raw);

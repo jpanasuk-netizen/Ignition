@@ -91,6 +91,24 @@ impl OpenCliDesk {
         self
     }
 
+    /// Real counts for a post we just published, read back out of its parent
+    /// thread. Returns `Ok(None)` when the thread does not show our reply yet
+    /// — that is normal for a few seconds after sending, not an error.
+    pub fn fetch_post_metrics(
+        &self,
+        parent_status_id: &str,
+        own_url: &str,
+        cancel: &AtomicBool,
+    ) -> Result<Option<crate::trends_desk::domain::SourcePost>, String> {
+        self.preflight()?;
+        let stdout = self
+            .run(&thread_args(parent_status_id), SEARCH_TIMEOUT, cancel)
+            .map_err(|error| shorten(&redact_secrets(&humanize_error(&error))))?;
+        let mut rows = posts_from_stdout(&stdout).map_err(|error| error.to_string())?;
+        expand_post_links(&mut rows);
+        Ok(select_own_post(&rows, own_url).cloned())
+    }
+
     pub fn probe(&self, cancel: &AtomicBool) -> SessionStatus {
         if let Err(error) = refuse_unsafe_cli_name(&self.bin) {
             return SessionStatus {
@@ -663,6 +681,14 @@ fn rank_topic_posts(posts: Vec<SourcePost>, topic: &Topic, cap: Option<usize>) -
     })
 }
 
+/// The row in a parsed thread that is our own post, by URL.
+pub fn select_own_post<'a>(
+    rows: &'a [crate::trends_desk::domain::SourcePost],
+    own_url: &str,
+) -> Option<&'a crate::trends_desk::domain::SourcePost> {
+    rows.iter().find(|row| row.url == own_url)
+}
+
 pub fn thread_args(id: &str) -> Vec<String> {
     vec![
         "twitter".into(),
@@ -992,6 +1018,56 @@ mod tests {
                 "url": "https://x.com/example_user_a/status/1000000000000000001"
             }
         ])
+    }
+
+    /// The parent thread shows our reply: fetch_post_metrics returns it with
+    /// the thread's real counts, without shelling out anywhere unexpected.
+    #[test]
+    fn fetch_post_metrics_returns_our_row_from_the_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let runner = ScriptedRunner::new();
+        let own_url = "https://x.com/example_user_a/status/1000000000000000001";
+        runner.script(
+            "opencli",
+            &["twitter", "thread"],
+            envelope(sample_posts()),
+        );
+        let desk =
+            OpenCliDesk::new(&config(dir.path()), Arc::new(runner.clone())).with_hermes_dir(None);
+        let cancel = AtomicBool::new(false);
+        let found = desk
+            .fetch_post_metrics("1000000000000000001", own_url, &cancel)
+            .expect("thread read");
+        let found = found.expect("our row is in the thread");
+        assert_eq!(found.url, own_url);
+        assert_eq!(found.likes, 12);
+        let calls = runner.calls.lock().unwrap();
+        let (_program, args) = &calls[0];
+        assert_eq!(args[0], "twitter");
+        assert_eq!(args[1], "thread");
+        assert!(args.windows(2).any(|pair| pair == ["--window", "background"]));
+    }
+
+    /// A thread that does not show our reply yet is `Ok(None)`, not an error.
+    #[test]
+    fn fetch_post_metrics_returns_none_when_the_thread_lacks_our_reply() {
+        let dir = tempfile::tempdir().unwrap();
+        let runner = ScriptedRunner::new();
+        runner.script(
+            "opencli",
+            &["twitter", "thread"],
+            envelope(sample_posts()),
+        );
+        let desk =
+            OpenCliDesk::new(&config(dir.path()), Arc::new(runner.clone())).with_hermes_dir(None);
+        let found = desk
+            .fetch_post_metrics(
+                "1000000000000000001",
+                "https://x.com/example_user_a/status/9999999999999999999",
+                &AtomicBool::new(false),
+            )
+            .expect("thread read");
+        assert!(found.is_none(), "an unknown url selects nothing");
     }
 
     #[test]

@@ -277,8 +277,7 @@ impl TrendsDesk {
                 .media
                 .pending
                 .as_ref()
-                .map(|pending| pending.tries)
-                .unwrap_or(0);
+                .map_or(0, |pending| pending.tries);
             if let Some(pending) = self.media.pending.as_mut() {
                 pending.tries = pending.tries.saturating_add(1);
             }

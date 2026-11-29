@@ -66,6 +66,9 @@ pub struct DidItWork {
     pub window_7: Option<Window>,
     pub best_hour: Option<u8>,
     pub top_post: Option<TopPost>,
+    /// One entry per day, oldest first, today last. Zero days included so a
+    /// chart keeps its shape.
+    pub series: Vec<DayResult>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,7 +155,7 @@ pub fn rank_replies(posts: &[SourcePost], replied: &[String], now: i64, max: usi
             continue;
         };
         let age_secs = now - created;
-        if age_secs < 0 || age_secs > REPLY_MAX_AGE_SECS {
+        if !(0..=REPLY_MAX_AGE_SECS).contains(&age_secs) {
             continue;
         }
         let Some(heat) = heat_score(post, now) else {
@@ -249,6 +252,31 @@ pub fn delta_pct(current: u64, prior: u64) -> Option<f64> {
         return None;
     }
     Some((current as f64 - prior as f64) / prior as f64 * 100.0)
+}
+
+/// The last `days` days ending `today`, oldest first, from daily metric rows.
+/// Days with no rows still appear, zeroed, so the chart keeps its shape and a
+/// quiet day reads as quiet rather than missing.
+pub fn day_series(
+    daily: &[(String, i64, i64, i64, i64, i64)],
+    today: &str,
+    days: usize,
+) -> Vec<DayResult> {
+    let mut out = Vec::with_capacity(days);
+    let mut cursor = today.to_string();
+    for _ in 0..days {
+        let row = daily.iter().find(|row| row.0 == cursor);
+        out.push(DayResult {
+            day: cursor.clone(),
+            posts: row.map_or(0, |row| row.1 as u64),
+            likes: row.map_or(0, |row| row.2 as u64),
+            replies: row.map_or(0, |row| row.4 as u64),
+            views: row.map_or(0, |row| row.5 as u64),
+        });
+        cursor = previous_day(&cursor);
+    }
+    out.reverse();
+    out
 }
 
 /// Today's post: the first unused idea from the Content Map.

@@ -81,7 +81,7 @@ impl TrendsDesk {
 
     fn clipboard_text(cx: &mut Context<Self>) -> Option<String> {
         let item: ClipboardItem = cx.read_from_clipboard()?;
-        item.text().map(|text| text.to_string())
+        item.text()
     }
 
     /// Ctrl+V with no field focused: a post link in the clipboard opens it.

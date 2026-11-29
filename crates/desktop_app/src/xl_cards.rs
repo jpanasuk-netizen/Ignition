@@ -32,7 +32,7 @@ impl TrendsDesk {
             });
         let url = card.url.clone();
         let like_url = url.clone();
-        let repost_url = url.clone();
+        let repost_url = url;
         let id = card.id.clone();
         let open_id = id.clone();
         let quote_id = id.clone();
@@ -41,8 +41,7 @@ impl TrendsDesk {
         let send_id = id.clone();
         let created = card
             .created_at
-            .as_deref()
-            .map(|raw| {
+            .as_deref().map_or_else(|| "time not provided".into(), |raw| {
                 termy_x::trends_desk::format_post_time(
                     raw,
                     crate::trends_desk::TrendsDesk::now_unix(),
@@ -50,8 +49,7 @@ impl TrendsDesk {
                         crate::trends_desk::TrendsDesk::now_unix(),
                     ),
                 )
-            })
-            .unwrap_or_else(|| "time not provided".into());
+            });
         let shown = self.takes.get(&card.id);
         let full_note = shown
             .filter(|take| take.source == "offline" && !take.note.is_empty())
@@ -132,18 +130,16 @@ impl TrendsDesk {
                 }),
             )
             .on_scroll_wheel(cx.listener({
-                let take_key = take_key.clone();
+                let take_key = take_key;
                 move |this, event: &gpui_kit::ScrollWheelEvent, _, cx| {
                     let delta = f32::from(event.delta.pixel_delta(px(16.0)).y);
                     let handle = this.scroll_handles.get(&take_key).cloned();
                     let max = handle
                         .as_ref()
-                        .map(|item| f32::from(item.max_offset().y))
-                        .unwrap_or(400.0);
+                        .map_or(400.0, |item| f32::from(item.max_offset().y));
                     let at = handle
                         .as_ref()
-                        .map(|item| f32::from(item.offset().y))
-                        .unwrap_or(0.0);
+                        .map_or(0.0, |item| f32::from(item.offset().y));
                     scroll_by(
                         &mut this.scroll_offsets,
                         &take_key,

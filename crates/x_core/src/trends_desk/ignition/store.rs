@@ -147,6 +147,7 @@ fn did_it_work(
     }
 
     out.best_hour = mc_schema::best_times(root, "", 1).first().map(|(_, hour, _)| *hour as u8);
+    out.series = super::day_series(daily, today, 14);
     out
 }
 

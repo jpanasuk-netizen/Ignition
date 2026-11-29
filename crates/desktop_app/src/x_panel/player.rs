@@ -615,8 +615,8 @@ pub fn engine_step(phase: EnginePhase, step: EngineStep) -> Result<EnginePhase, 
         (Idle, PlaceHost) => Ok(HostReady),
         (HostReady, Play) => Ok(Playing),
         (Idle, Play) => Err("play before the panel surface exists"),
-        (Playing, Stop) | (HostReady, Stop) => Ok(Stopping),
-        (Stopping, Release) | (Released, Stop) | (Released, Release) => Ok(Released),
+        (Playing | HostReady, Stop) => Ok(Stopping),
+        (Stopping | Released, Release) | (Released, Stop) => Ok(Released),
         _ => Err("invalid engine transition"),
     }
 }
@@ -828,10 +828,10 @@ pub fn vlc_candidates(
     out
 }
 
-pub fn select_vlc<'a>(
-    candidates: &'a [PathBuf],
+pub fn select_vlc(
+    candidates: &[PathBuf],
     exists: impl Fn(&Path) -> bool,
-) -> Option<&'a Path> {
+) -> Option<&Path> {
     candidates
         .iter()
         .find(|path| exists(path))
@@ -1156,7 +1156,7 @@ impl VideoPlayer {
 mod vlc_embed {
     use super::{
         DLL_LOAD_FLAGS, EnginePlan, IMAGE_FILE_MACHINE_AMD64, LIBVLC_EVENT_END, LIBVLC_EVENT_ERROR,
-        MediaUrlClass, Rect, client_pixels, engine_files_plan, find_vlc_root, host_child_style,
+        MediaUrlClass, Rect, client_pixels, engine_files_plan, host_child_style,
         libvlc_instance_args, media_url_class, pe_machine,
     };
     use std::ffi::CString;
@@ -1595,15 +1595,12 @@ mod vlc_embed {
             generation,
             slot,
         };
-        match current().lock() {
-            Ok(mut guard) => {
-                *guard = Some(handles);
-                Ok(())
-            }
-            Err(_) => {
-                release_handles(api, handles);
-                Err("VLC's engine could not keep this playback. No window was opened.".into())
-            }
+        if let Ok(mut guard) = current().lock() {
+            *guard = Some(handles);
+            Ok(())
+        } else {
+            release_handles(api, handles);
+            Err("VLC's engine could not keep this playback. No window was opened.".into())
         }
     }
 
@@ -1798,7 +1795,7 @@ mod vlc_embed {
             }
             let rude = wide(std::ffi::OsStr::new("NonRudeHWND"));
             unsafe {
-                SetPropW(host, rude.as_ptr(), 1 as *mut core::ffi::c_void);
+                SetPropW(host, rude.as_ptr(), std::ptr::dangling_mut::<core::ffi::c_void>());
             }
             static GEN: AtomicU64 = AtomicU64::new(1);
             let generation = GEN.fetch_add(1, Ordering::Relaxed);
@@ -1985,16 +1982,14 @@ mod vlc_embed {
     pub(super) fn engine_ready_for_replay() -> bool {
         let busy = current()
             .lock()
-            .map(|guard| guard.is_some())
-            .unwrap_or(true);
+            .map_or(true, |guard| guard.is_some());
         let released = reaps()
             .lock()
-            .map(|guard| {
+            .is_ok_and(|guard| {
                 guard
                     .iter()
                     .all(|reap| reap.slot.released.load(Ordering::Acquire))
-            })
-            .unwrap_or(false);
+            });
         super::replay_allowed(busy, released)
     }
 

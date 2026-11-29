@@ -32,9 +32,7 @@ impl TrendsDesk {
         let generating = self.take_generating;
         let draft_text = self
             .reply_edit
-            .as_ref()
-            .map(|editor| editor.text.clone())
-            .unwrap_or_else(|| pop.draft.clone());
+            .as_ref().map_or_else(|| pop.draft.clone(), |editor| editor.text.clone());
         let waiting = termy_x::trends_desk::reply_needs_a_take(&draft_text);
         let streaming = generating && waiting && !self.stream_take.is_empty();
         let shown = if streaming {
@@ -46,8 +44,7 @@ impl TrendsDesk {
         let caret = self
             .reply_edit
             .as_ref()
-            .map(|editor| editor.caret)
-            .unwrap_or(self.pop_caret);
+            .map_or(self.pop_caret, |editor| editor.caret);
         let phase = self.card_replies.get(&pop.card_id).cloned().unwrap_or(
             termy_x::trends_desk::ReplyPhase::Editing {
                 text: pop.draft.clone(),
@@ -181,7 +178,7 @@ impl TrendsDesk {
         if let Some(note) = post.note.clone().filter(|_| posted_url.is_none()) {
             left = left.child(div().text_color(rgb(0x7a0010)).child(note));
         }
-        if let Some(url) = posted_url.clone() {
+        if let Some(url) = posted_url {
             let shown_url = url.clone();
             left = left.child(
                 div()
@@ -468,7 +465,7 @@ impl TrendsDesk {
             let id = pop.card_id.clone();
             self.card_replies.insert(
                 id,
-                termy_x::trends_desk::ReplyPhase::Editing { text: text.clone() },
+                termy_x::trends_desk::ReplyPhase::Editing { text },
             );
         }
         self.reply_edit = Some(editor);
@@ -608,7 +605,7 @@ impl TrendsDesk {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let limit = if kind == termy_x::trends_desk::TakeProvider::Grok {
+                    let _limit = if kind == termy_x::trends_desk::TakeProvider::Grok {
                         termy_x::trends_desk::GROK_TAKE_TIMEOUT
                     } else {
                         termy_x::trends_desk::PROBE_TIMEOUT
@@ -730,7 +727,7 @@ impl TrendsDesk {
         );
         let saved = self.settings.take_provider.clone();
         let provider = termy_x::trends_desk::provider_kind(&saved);
-        let mut config = self.config.clone();
+        let config = self.config.clone();
 
         self.ensure_hook_choice(&id);
         let chosen_hook = self.hook_choice;
@@ -932,11 +929,10 @@ impl TrendsDesk {
             }
             self.take_banner = banner.clone();
             self.action_note = banner;
-            if let Some(pop) = self.popout.as_mut().filter(|pop| pop.card_id == id) {
-                if pop.draft == termy_x::trends_desk::DRAFTING_PLACEHOLDER {
+            if let Some(pop) = self.popout.as_mut().filter(|pop| pop.card_id == id)
+                && pop.draft == termy_x::trends_desk::DRAFTING_PLACEHOLDER {
                     pop.draft.clear();
                 }
-            }
             self.reply_edit = Some(termy_x::draft_edit::ReplyEditor::new(""));
             return;
         }
@@ -979,7 +975,7 @@ impl TrendsDesk {
         }
         self.card_replies
             .insert(id.to_string(), edit_reply(&ReplyPhase::Idle, next.clone()));
-        self.draft_note = result.note.clone();
+        self.draft_note = result.note;
         self.action_note = label;
         let path = termy_x::trends_desk::drafts_file(&self.data_root);
         if let Ok(count) =
@@ -1058,8 +1054,7 @@ impl TrendsDesk {
     #[allow(dead_code)]
     fn elapsed_secs(&self) -> u64 {
         self.take_started
-            .map(|start| start.elapsed().as_secs())
-            .unwrap_or(0)
+            .map_or(0, |start| start.elapsed().as_secs())
     }
 
     fn failure_banner(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -1124,13 +1119,13 @@ impl TrendsDesk {
                 cx.notify();
             }
             Ok(pending) => {
-                let text = termy_x::trends_desk::text_to_post(&pending.text());
+                let text = termy_x::trends_desk::text_to_post(pending.text());
                 let pending = ReplyPhase::Pending { text: text.clone() };
                 self.card_replies.insert(id.clone(), pending.clone());
                 cx.notify();
                 let bin = self.config.opencli_bin.clone();
                 let url = post.url.clone();
-                let parent_id = post.id.clone();
+                let parent_id = post.id;
                 let provider = self.settings.take_provider.clone();
                 let receipt_url = url.clone();
                 cx.spawn(async move |this, cx| {
@@ -1162,9 +1157,23 @@ impl TrendsDesk {
                         } else {
                             "failed".into()
                         };
-                        mark.text = posted;
+                        mark.text = posted.clone();
                         desk.pack.receipts.push(mark);
                         desk.save_pack_file();
+                        if result.is_ok() {
+                            let link = termy_x::trends_desk::reply_link(result.as_deref().unwrap_or(""))
+                                .unwrap_or_else(|| receipt_url.clone());
+                            let own_id = termy_x::trends_desk::status_id_from_url(&link)
+                                .unwrap_or_else(|| parent_id.clone());
+                            desk.record_send(
+                                &own_id,
+                                &posted,
+                                &link,
+                                "reply",
+                                TrendsDesk::now_unix(),
+                            );
+                            desk.spawn_metrics_fetch_back(parent_id.clone(), link, cx);
+                        }
                         desk.action_note = match &result {
                             Ok(receipt) => {
                                 if let Some(url) = termy_x::trends_desk::reply_link(receipt) {
