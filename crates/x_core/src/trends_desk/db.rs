@@ -80,6 +80,9 @@ fn open(root: &Path) -> rusqlite::Result<Connection> {
             archived_unix INTEGER NOT NULL DEFAULT 0
         );",
     )?;
+    // TermyMC tables (scheduling queue, metrics time series, inbox, ...).
+    // Separate batch so a partially-created older desk.db still gets them.
+    conn.execute_batch(super::mc_schema::SCHEMA_SQL)?;
     Ok(conn)
 }
 

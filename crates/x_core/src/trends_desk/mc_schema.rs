@@ -1,0 +1,877 @@
+//! TermyMC schema: the Metricool-style tables Termy XL was missing.
+//!
+//! This is the single source of truth for the extra tables `desk.db` carries on
+//! the `termymc` branch. They are created with `CREATE TABLE IF NOT EXISTS`, so
+//! an existing `desk.db` gains them on the next open without losing anything.
+//!
+//! What each table is for:
+//! - `accounts`          the X accounts this desk can act as (multi-account).
+//! - `scheduled_posts`   the publishing queue: a post text plus a due time.
+//! - `media`             reusable media assets (path, alt text, dimensions).
+//! - `post_metrics`      one row per post per snapshot: the time series Metricool
+//!                       charts, so growth is measurable, not just the last read.
+//! - `best_times`        cached best-hour-of-week slots per account.
+//! - `hashtag_stats`     hashtag performance bank (uses, avg engagement).
+//! - `link_clicks`       clicks on a tracked link (UTM / link-in-bio).
+//! - `inbox`             mentions and replies pulled from X, with read state.
+//! - `competitors`       tracked handles and their follower snapshots.
+//! - `activity`          an append-only audit log of everything the desk did.
+
+use std::path::Path;
+
+use rusqlite::{params, Connection};
+
+/// Bumped when a column or table is added, so migrations can be applied in order.
+pub const SCHEMA_VERSION: i64 = 1;
+
+/// Create every TermyMC table. Safe to run on each open.
+pub fn ensure_schema(root: &Path) -> rusqlite::Result<()> {
+    let _ = std::fs::create_dir_all(root);
+    let conn = Connection::open(root.join("desk.db"))?;
+    conn.execute_batch(SCHEMA_SQL)?;
+    conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    Ok(())
+}
+
+pub const SCHEMA_SQL: &str = "
+-- Multi-account. `account_id` is the X handle (whoami username).
+CREATE TABLE IF NOT EXISTS accounts (
+    account_id      TEXT PRIMARY KEY,
+    display_name    TEXT NOT NULL DEFAULT '',
+    is_default      INTEGER NOT NULL DEFAULT 0,
+    follower_count  INTEGER NOT NULL DEFAULT 0,
+    following_count INTEGER NOT NULL DEFAULT 0,
+    post_count      INTEGER NOT NULL DEFAULT 0,
+    last_synced_unix INTEGER NOT NULL DEFAULT 0
+);
+
+-- Publishing queue. Status: queued | publishing | published | failed | canceled.
+CREATE TABLE IF NOT EXISTS scheduled_posts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  TEXT NOT NULL DEFAULT '',
+    text        TEXT NOT NULL,
+    media_id    INTEGER,
+    thread_id   TEXT NOT NULL DEFAULT '',
+    due_unix    INTEGER NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'queued',
+    created_unix INTEGER NOT NULL DEFAULT 0,
+    published_unix INTEGER,
+    receipt_url TEXT NOT NULL DEFAULT '',
+    error       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_scheduled_due ON scheduled_posts(status, due_unix);
+
+-- Reusable media assets.
+CREATE TABLE IF NOT EXISTS media (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  TEXT NOT NULL DEFAULT '',
+    path        TEXT NOT NULL,
+    alt_text    TEXT NOT NULL DEFAULT '',
+    width       INTEGER NOT NULL DEFAULT 0,
+    height      INTEGER NOT NULL DEFAULT 0,
+    bytes       INTEGER NOT NULL DEFAULT 0,
+    created_unix INTEGER NOT NULL DEFAULT 0
+);
+
+-- Per-post engagement snapshots: the time series behind every chart.
+CREATE TABLE IF NOT EXISTS post_metrics (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    card_id     TEXT NOT NULL,
+    account_id  TEXT NOT NULL DEFAULT '',
+    captured_unix INTEGER NOT NULL,
+    likes       INTEGER NOT NULL DEFAULT 0,
+    reposts     INTEGER NOT NULL DEFAULT 0,
+    replies     INTEGER NOT NULL DEFAULT 0,
+    views       INTEGER NOT NULL DEFAULT 0,
+    bookmarks   INTEGER NOT NULL DEFAULT 0,
+    clicks      INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_metrics_card ON post_metrics(card_id, captured_unix);
+CREATE INDEX IF NOT EXISTS idx_metrics_time ON post_metrics(captured_unix);
+
+-- Cached best-time-to-post: weekday 0=Sunday, hour 0-23 local.
+CREATE TABLE IF NOT EXISTS best_times (
+    account_id  TEXT NOT NULL DEFAULT '',
+    weekday     INTEGER NOT NULL,
+    hour        INTEGER NOT NULL,
+    score       INTEGER NOT NULL DEFAULT 0,
+    samples     INTEGER NOT NULL DEFAULT 0,
+    updated_unix INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, weekday, hour)
+);
+
+-- Hashtag performance bank.
+CREATE TABLE IF NOT EXISTS hashtag_stats (
+    tag         TEXT PRIMARY KEY,
+    uses        INTEGER NOT NULL DEFAULT 0,
+    total_likes INTEGER NOT NULL DEFAULT 0,
+    total_views INTEGER NOT NULL DEFAULT 0,
+    last_used_unix INTEGER NOT NULL DEFAULT 0
+);
+
+-- Tracked-link clicks (UTM links and link-in-bio).
+CREATE TABLE IF NOT EXISTS link_clicks (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    url         TEXT NOT NULL,
+    utm_source  TEXT NOT NULL DEFAULT '',
+    utm_campaign TEXT NOT NULL DEFAULT '',
+    clicked_unix INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_clicks_url ON link_clicks(url);
+
+-- Mentions and replies pulled from X. Status: unread | read | replied | archived.
+CREATE TABLE IF NOT EXISTS inbox (
+    thread_id   TEXT PRIMARY KEY,
+    account_id  TEXT NOT NULL DEFAULT '',
+    author      TEXT NOT NULL DEFAULT '',
+    text        TEXT NOT NULL DEFAULT '',
+    url         TEXT NOT NULL DEFAULT '',
+    kind        TEXT NOT NULL DEFAULT 'mention',
+    status      TEXT NOT NULL DEFAULT 'unread',
+    received_unix INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_inbox_status ON inbox(status, received_unix);
+
+-- Tracked competitor handles and their follower snapshots.
+CREATE TABLE IF NOT EXISTS competitors (
+    handle      TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL DEFAULT '',
+    added_unix  INTEGER NOT NULL DEFAULT 0,
+    last_synced_unix INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS competitor_metrics (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    handle      TEXT NOT NULL,
+    captured_unix INTEGER NOT NULL,
+    followers   INTEGER NOT NULL DEFAULT 0,
+    posts       INTEGER NOT NULL DEFAULT 0,
+    avg_likes   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_comp_time ON competitor_metrics(handle, captured_unix);
+
+-- Append-only audit log.
+CREATE TABLE IF NOT EXISTS activity (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind        TEXT NOT NULL,
+    detail      TEXT NOT NULL DEFAULT '',
+    at_unix     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_activity_time ON activity(at_unix);
+";
+
+fn open(root: &Path) -> rusqlite::Result<Connection> {
+    let _ = std::fs::create_dir_all(root);
+    let conn = Connection::open(root.join("desk.db"))?;
+    conn.execute_batch(SCHEMA_SQL)?;
+    Ok(conn)
+}
+
+// ─── accounts ─────────────────────────────────────────────────────────────
+
+pub fn upsert_account(
+    root: &Path,
+    account_id: &str,
+    display_name: &str,
+    followers: i64,
+    following: i64,
+    posts: i64,
+    now: i64,
+) {
+    if let Ok(conn) = open(root) {
+        let _ = conn.execute(
+            "INSERT INTO accounts(account_id, display_name, follower_count, following_count, post_count, last_synced_unix)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(account_id) DO UPDATE SET
+                display_name = excluded.display_name,
+                follower_count = excluded.follower_count,
+                following_count = excluded.following_count,
+                post_count = excluded.post_count,
+                last_synced_unix = excluded.last_synced_unix",
+            params![account_id, display_name, followers, following, posts, now],
+        );
+        if accounts_count(&conn) == 1 {
+            let _ = conn.execute(
+                "UPDATE accounts SET is_default = 1 WHERE account_id = ?1",
+                params![account_id],
+            );
+        }
+    }
+}
+
+fn accounts_count(conn: &Connection) -> i64 {
+    conn.query_row("SELECT COUNT(*) FROM accounts", [], |row| row.get(0))
+        .unwrap_or(0)
+}
+
+pub fn set_default_account(root: &Path, account_id: &str) {
+    if let Ok(conn) = open(root) {
+        let _ = conn.execute("UPDATE accounts SET is_default = 0", []);
+        let _ = conn.execute(
+            "UPDATE accounts SET is_default = 1 WHERE account_id = ?1",
+            params![account_id],
+        );
+    }
+}
+
+/// (account_id, display_name, followers, following, posts, is_default)
+pub fn accounts(root: &Path) -> Vec<(String, String, i64, i64, i64, bool)> {
+    let mut out = Vec::new();
+    let Ok(conn) = open(root) else {
+        return out;
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT account_id, display_name, follower_count, following_count, post_count, is_default
+         FROM accounts ORDER BY is_default DESC, account_id",
+    ) else {
+        return out;
+    };
+    if let Ok(rows) = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, i64>(3)?,
+            row.get::<_, i64>(4)?,
+            row.get::<_, i64>(5)? != 0,
+        ))
+    }) {
+        out.extend(rows.flatten());
+    }
+    out
+}
+
+pub fn default_account(root: &Path) -> Option<String> {
+    let conn = open(root).ok()?;
+    conn.query_row(
+        "SELECT account_id FROM accounts WHERE is_default = 1 LIMIT 1",
+        [],
+        |row| row.get(0),
+    )
+    .ok()
+}
+
+// ─── scheduled_posts ──────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScheduledPost {
+    pub id: i64,
+    pub account_id: String,
+    pub text: String,
+    pub due_unix: i64,
+    pub status: String,
+    pub receipt_url: String,
+    pub error: String,
+}
+
+pub fn queue_post(root: &Path, account_id: &str, text: &str, due_unix: i64, now: i64) -> i64 {
+    let Ok(conn) = open(root) else {
+        return 0;
+    };
+    conn.execute(
+        "INSERT INTO scheduled_posts(account_id, text, due_unix, status, created_unix)
+         VALUES (?1, ?2, ?3, 'queued', ?4)",
+        params![account_id, text, due_unix, now],
+    )
+    .map(|_| conn.last_insert_rowid())
+    .unwrap_or(0)
+}
+
+pub fn queue_len(root: &Path) -> i64 {
+    open(root)
+        .ok()
+        .and_then(|conn| {
+            conn.query_row(
+                "SELECT COUNT(*) FROM scheduled_posts WHERE status = 'queued'",
+                [],
+                |row| row.get(0),
+            )
+            .ok()
+        })
+        .unwrap_or(0)
+}
+
+/// Queued posts whose due time has passed, oldest first.
+pub fn due_posts(root: &Path, now: i64) -> Vec<ScheduledPost> {
+    let mut out = Vec::new();
+    let Ok(conn) = open(root) else {
+        return out;
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT id, account_id, text, due_unix, status, receipt_url, error
+         FROM scheduled_posts WHERE status = 'queued' AND due_unix <= ?1
+         ORDER BY due_unix LIMIT 20",
+    ) else {
+        return out;
+    };
+    if let Ok(rows) = stmt.query_map(params![now], |row| {
+        Ok(ScheduledPost {
+            id: row.get(0)?,
+            account_id: row.get(1)?,
+            text: row.get(2)?,
+            due_unix: row.get(3)?,
+            status: row.get(4)?,
+            receipt_url: row.get(5)?,
+            error: row.get(6)?,
+        })
+    }) {
+        out.extend(rows.flatten());
+    }
+    out
+}
+
+/// Upcoming queue for the calendar view, newest due last.
+pub fn upcoming(root: &Path, from_unix: i64, limit: i64) -> Vec<ScheduledPost> {
+    let mut out = Vec::new();
+    let Ok(conn) = open(root) else {
+        return out;
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT id, account_id, text, due_unix, status, receipt_url, error
+         FROM scheduled_posts WHERE status = 'queued' AND due_unix >= ?1
+         ORDER BY due_unix LIMIT ?2",
+    ) else {
+        return out;
+    };
+    if let Ok(rows) = stmt.query_map(params![from_unix, limit], |row| {
+        Ok(ScheduledPost {
+            id: row.get(0)?,
+            account_id: row.get(1)?,
+            text: row.get(2)?,
+            due_unix: row.get(3)?,
+            status: row.get(4)?,
+            receipt_url: row.get(5)?,
+            error: row.get(6)?,
+        })
+    }) {
+        out.extend(rows.flatten());
+    }
+    out
+}
+
+pub fn mark_scheduled(root: &Path, id: i64, status: &str, receipt_url: &str, error: &str, now: i64) {
+    if let Ok(conn) = open(root) {
+        let published = (status == "published").then_some(now);
+        let _ = conn.execute(
+            "UPDATE scheduled_posts SET status = ?2, receipt_url = ?3, error = ?4,
+                published_unix = COALESCE(?5, published_unix) WHERE id = ?1",
+            params![id, status, receipt_url, error, published],
+        );
+    }
+}
+
+/// Move a queued post to a new due time (drag on the calendar).
+pub fn reschedule(root: &Path, id: i64, due_unix: i64) {
+    if let Ok(conn) = open(root) {
+        let _ = conn.execute(
+            "UPDATE scheduled_posts SET due_unix = ?2 WHERE id = ?1 AND status = 'queued'",
+            params![id, due_unix],
+        );
+    }
+}
+
+pub fn cancel_scheduled(root: &Path, id: i64) {
+    if let Ok(conn) = open(root) {
+        let _ = conn.execute(
+            "UPDATE scheduled_posts SET status = 'canceled' WHERE id = ?1",
+            params![id],
+        );
+    }
+}
+
+// ─── post_metrics ─────────────────────────────────────────────────────────
+
+/// Record one engagement snapshot for a post. Every call appends a row, so the
+/// table is the growth time series, not just the latest numbers.
+pub fn snapshot_metrics(
+    root: &Path,
+    card_id: &str,
+    account_id: &str,
+    likes: i64,
+    reposts: i64,
+    replies: i64,
+    views: i64,
+    bookmarks: i64,
+    clicks: i64,
+    now: i64,
+) {
+    if let Ok(conn) = open(root) {
+        let _ = conn.execute(
+            "INSERT INTO post_metrics(card_id, account_id, captured_unix, likes, reposts, replies, views, bookmarks, clicks)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![card_id, account_id, now, likes, reposts, replies, views, bookmarks, clicks],
+        );
+    }
+}
+
+/// First and latest snapshot for a post: (first_views, latest_views, samples).
+pub fn metric_growth(root: &Path, card_id: &str) -> Option<(i64, i64, i64)> {
+    let conn = open(root).ok()?;
+    conn.query_row(
+        "SELECT (SELECT views FROM post_metrics WHERE card_id = ?1 ORDER BY captured_unix LIMIT 1),
+                (SELECT views FROM post_metrics WHERE card_id = ?1 ORDER BY captured_unix DESC LIMIT 1),
+                (SELECT COUNT(*) FROM post_metrics WHERE card_id = ?1)",
+        params![card_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )
+    .ok()
+}
+
+/// Daily rollup: (day, posts, likes, reposts, replies, views) for charts.
+pub fn daily_metrics(root: &Path, since_unix: i64) -> Vec<(String, i64, i64, i64, i64, i64)> {
+    let mut out = Vec::new();
+    let Ok(conn) = open(root) else {
+        return out;
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT date(captured_unix, 'unixepoch', 'localtime') AS day,
+                COUNT(DISTINCT card_id), SUM(likes), SUM(reposts), SUM(replies), SUM(views)
+         FROM post_metrics WHERE captured_unix >= ?1
+         GROUP BY day ORDER BY day",
+    ) else {
+        return out;
+    };
+    if let Ok(rows) = stmt.query_map(params![since_unix], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, i64>(3)?,
+            row.get::<_, i64>(4)?,
+            row.get::<_, i64>(5)?,
+        ))
+    }) {
+        out.extend(rows.flatten());
+    }
+    out
+}
+
+// ─── best_times ───────────────────────────────────────────────────────────
+
+pub fn replace_best_times(root: &Path, account_id: &str, slots: &[(i64, i64, i64)], now: i64) {
+    let Ok(conn) = open(root) else {
+        return;
+    };
+    let _ = conn.execute(
+        "DELETE FROM best_times WHERE account_id = ?1",
+        params![account_id],
+    );
+    for (weekday, hour, score) in slots {
+        let _ = conn.execute(
+            "INSERT INTO best_times(account_id, weekday, hour, score, samples, updated_unix)
+             VALUES (?1, ?2, ?3, ?4, 1, ?5)
+             ON CONFLICT(account_id, weekday, hour) DO UPDATE SET
+                score = excluded.score, samples = samples + 1, updated_unix = excluded.updated_unix",
+            params![account_id, weekday, hour, score, now],
+        );
+    }
+}
+
+/// (weekday, hour, score), strongest first.
+pub fn best_times(root: &Path, account_id: &str, limit: i64) -> Vec<(i64, i64, i64)> {
+    let mut out = Vec::new();
+    let Ok(conn) = open(root) else {
+        return out;
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT weekday, hour, score FROM best_times WHERE account_id = ?1
+         ORDER BY score DESC LIMIT ?2",
+    ) else {
+        return out;
+    };
+    if let Ok(rows) = stmt.query_map(params![account_id, limit], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+    }) {
+        out.extend(rows.flatten());
+    }
+    out
+}
+
+// ─── hashtag_stats ────────────────────────────────────────────────────────
+
+pub fn record_hashtags(root: &Path, tags: &[String], likes: i64, views: i64, now: i64) {
+    let Ok(conn) = open(root) else {
+        return;
+    };
+    for tag in tags {
+        let _ = conn.execute(
+            "INSERT INTO hashtag_stats(tag, uses, total_likes, total_views, last_used_unix)
+             VALUES (?1, 1, ?2, ?3, ?4)
+             ON CONFLICT(tag) DO UPDATE SET
+                uses = uses + 1, total_likes = total_likes + ?2,
+                total_views = total_views + ?3, last_used_unix = excluded.last_used_unix",
+            params![tag, likes, views, now],
+        );
+    }
+}
+
+/// (tag, uses, avg_likes) strongest first.
+pub fn top_hashtags(root: &Path, limit: i64) -> Vec<(String, i64, i64)> {
+    let mut out = Vec::new();
+    let Ok(conn) = open(root) else {
+        return out;
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT tag, uses, CASE WHEN uses > 0 THEN total_likes / uses ELSE 0 END AS avg_likes
+         FROM hashtag_stats ORDER BY avg_likes DESC, uses DESC LIMIT ?1",
+    ) else {
+        return out;
+    };
+    if let Ok(rows) = stmt.query_map(params![limit], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+    }) {
+        out.extend(rows.flatten());
+    }
+    out
+}
+
+/// Extract `#tags` from post text, lowercased and de-duplicated.
+pub fn hashtags_in(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for word in text.split_whitespace() {
+        let Some(tag) = word.strip_prefix('#') else {
+            continue;
+        };
+        let tag: String = tag
+            .chars()
+            .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+            .collect();
+        if tag.is_empty() {
+            continue;
+        }
+        let tag = format!("#{}", tag.to_lowercase());
+        if !out.contains(&tag) {
+            out.push(tag);
+        }
+    }
+    out
+}
+
+// ─── link_clicks ──────────────────────────────────────────────────────────
+
+pub fn record_click(root: &Path, url: &str, source: &str, campaign: &str, now: i64) {
+    if let Ok(conn) = open(root) {
+        let _ = conn.execute(
+            "INSERT INTO link_clicks(url, utm_source, utm_campaign, clicked_unix) VALUES (?1, ?2, ?3, ?4)",
+            params![url, source, campaign, now],
+        );
+    }
+}
+
+pub fn clicks_for(root: &Path, url: &str) -> i64 {
+    open(root)
+        .ok()
+        .and_then(|conn| {
+            conn.query_row(
+                "SELECT COUNT(*) FROM link_clicks WHERE url = ?1",
+                params![url],
+                |row| row.get(0),
+            )
+            .ok()
+        })
+        .unwrap_or(0)
+}
+
+// ─── inbox ────────────────────────────────────────────────────────────────
+
+pub fn upsert_inbox(
+    root: &Path,
+    thread_id: &str,
+    account_id: &str,
+    author: &str,
+    text: &str,
+    url: &str,
+    kind: &str,
+    now: i64,
+) {
+    if let Ok(conn) = open(root) {
+        let _ = conn.execute(
+            "INSERT INTO inbox(thread_id, account_id, author, text, url, kind, status, received_unix)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'unread', ?7)
+             ON CONFLICT(thread_id) DO UPDATE SET
+                author = excluded.author, text = excluded.text, url = excluded.url",
+            params![thread_id, account_id, author, text, url, kind, now],
+        );
+    }
+}
+
+pub fn set_inbox_status(root: &Path, thread_id: &str, status: &str) {
+    if let Ok(conn) = open(root) {
+        let _ = conn.execute(
+            "UPDATE inbox SET status = ?2 WHERE thread_id = ?1",
+            params![thread_id, status],
+        );
+    }
+}
+
+pub fn unread_count(root: &Path) -> i64 {
+    open(root)
+        .ok()
+        .and_then(|conn| {
+            conn.query_row(
+                "SELECT COUNT(*) FROM inbox WHERE status = 'unread'",
+                [],
+                |row| row.get(0),
+            )
+            .ok()
+        })
+        .unwrap_or(0)
+}
+
+/// (thread_id, author, text, url, kind, status) newest first.
+pub fn inbox(root: &Path, limit: i64) -> Vec<(String, String, String, String, String, String)> {
+    let mut out = Vec::new();
+    let Ok(conn) = open(root) else {
+        return out;
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT thread_id, author, text, url, kind, status FROM inbox
+         ORDER BY received_unix DESC LIMIT ?1",
+    ) else {
+        return out;
+    };
+    if let Ok(rows) = stmt.query_map(params![limit], |row| {
+        Ok((
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+            row.get(5)?,
+        ))
+    }) {
+        out.extend(rows.flatten());
+    }
+    out
+}
+
+// ─── competitors ──────────────────────────────────────────────────────────
+
+pub fn add_competitor(root: &Path, handle: &str, display_name: &str, now: i64) {
+    if let Ok(conn) = open(root) {
+        let _ = conn.execute(
+            "INSERT INTO competitors(handle, display_name, added_unix) VALUES (?1, ?2, ?3)
+             ON CONFLICT(handle) DO UPDATE SET display_name = excluded.display_name",
+            params![handle, display_name, now],
+        );
+    }
+}
+
+pub fn remove_competitor(root: &Path, handle: &str) {
+    if let Ok(conn) = open(root) {
+        let _ = conn.execute("DELETE FROM competitors WHERE handle = ?1", params![handle]);
+        let _ = conn.execute(
+            "DELETE FROM competitor_metrics WHERE handle = ?1",
+            params![handle],
+        );
+    }
+}
+
+pub fn competitors(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let Ok(conn) = open(root) else {
+        return out;
+    };
+    let Ok(mut stmt) = conn.prepare("SELECT handle FROM competitors ORDER BY handle") else {
+        return out;
+    };
+    if let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0)) {
+        out.extend(rows.flatten());
+    }
+    out
+}
+
+pub fn snapshot_competitor(root: &Path, handle: &str, followers: i64, posts: i64, avg_likes: i64, now: i64) {
+    if let Ok(conn) = open(root) {
+        let _ = conn.execute(
+            "INSERT INTO competitor_metrics(handle, captured_unix, followers, posts, avg_likes)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![handle, now, followers, posts, avg_likes],
+        );
+        let _ = conn.execute(
+            "UPDATE competitors SET last_synced_unix = ?2 WHERE handle = ?1",
+            params![handle, now],
+        );
+    }
+}
+
+/// Follower change for a handle: (first, latest, samples).
+pub fn competitor_growth(root: &Path, handle: &str) -> Option<(i64, i64, i64)> {
+    let conn = open(root).ok()?;
+    conn.query_row(
+        "SELECT (SELECT followers FROM competitor_metrics WHERE handle = ?1 ORDER BY captured_unix LIMIT 1),
+                (SELECT followers FROM competitor_metrics WHERE handle = ?1 ORDER BY captured_unix DESC LIMIT 1),
+                (SELECT COUNT(*) FROM competitor_metrics WHERE handle = ?1)",
+        params![handle],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )
+    .ok()
+}
+
+// ─── activity ─────────────────────────────────────────────────────────────
+
+pub fn log_activity(root: &Path, kind: &str, detail: &str, now: i64) {
+    if let Ok(conn) = open(root) {
+        let _ = conn.execute(
+            "INSERT INTO activity(kind, detail, at_unix) VALUES (?1, ?2, ?3)",
+            params![kind, detail, now],
+        );
+    }
+}
+
+/// (kind, detail, at_unix) newest first.
+pub fn recent_activity(root: &Path, limit: i64) -> Vec<(String, String, i64)> {
+    let mut out = Vec::new();
+    let Ok(conn) = open(root) else {
+        return out;
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT kind, detail, at_unix FROM activity ORDER BY at_unix DESC LIMIT ?1",
+    ) else {
+        return out;
+    };
+    if let Ok(rows) = stmt.query_map(params![limit], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+    }) {
+        out.extend(rows.flatten());
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn table_exists(root: &Path, name: &str) -> bool {
+        let conn = Connection::open(root.join("desk.db")).unwrap();
+        conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            params![name],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap_or(0)
+            == 1
+    }
+
+    #[test]
+    fn schema_creates_every_termymc_table_and_is_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        ensure_schema(dir.path()).unwrap();
+        ensure_schema(dir.path()).unwrap();
+        for table in [
+            "accounts",
+            "scheduled_posts",
+            "media",
+            "post_metrics",
+            "best_times",
+            "hashtag_stats",
+            "link_clicks",
+            "inbox",
+            "competitors",
+            "competitor_metrics",
+            "activity",
+        ] {
+            assert!(table_exists(dir.path(), table), "missing table {table}");
+        }
+        let conn = Connection::open(dir.path().join("desk.db")).unwrap();
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn accounts_default_and_switch() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = 1_000;
+        upsert_account(dir.path(), "jasper_black", "Jasper", 120, 40, 9, now);
+        upsert_account(dir.path(), "second", "Second", 5, 1, 2, now);
+        assert_eq!(default_account(dir.path()).as_deref(), Some("jasper_black"));
+        set_default_account(dir.path(), "second");
+        assert_eq!(default_account(dir.path()).as_deref(), Some("second"));
+        assert_eq!(accounts(dir.path()).len(), 2);
+        // Upserting again keeps two rows, not three.
+        upsert_account(dir.path(), "jasper_black", "Jasper", 140, 41, 10, now + 5);
+        let rows = accounts(dir.path());
+        assert_eq!(rows.len(), 2);
+        let jasper = rows
+            .iter()
+            .find(|row| row.0 == "jasper_black")
+            .expect("jasper row");
+        assert_eq!(jasper.2, 140);
+    }
+
+    #[test]
+    fn scheduling_queue_fires_only_when_due() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = 10_000;
+        let soon = queue_post(dir.path(), "me", "first", now + 60, now);
+        let later = queue_post(dir.path(), "me", "second", now + 600, now);
+        assert!(soon > 0 && later > 0);
+        assert_eq!(queue_len(dir.path()), 2);
+        assert!(due_posts(dir.path(), now).is_empty());
+        let due = due_posts(dir.path(), now + 120);
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].text, "first");
+        mark_scheduled(dir.path(), soon, "published", "https://x.com/i/status/1", "", now + 120);
+        assert_eq!(queue_len(dir.path()), 1);
+        assert!(due_posts(dir.path(), now + 120).is_empty());
+        let up = upcoming(dir.path(), now, 10);
+        assert_eq!(up.len(), 1);
+        assert_eq!(up[0].text, "second");
+        reschedule(dir.path(), later, now + 60);
+        assert_eq!(due_posts(dir.path(), now + 120).len(), 1);
+        cancel_scheduled(dir.path(), later);
+        assert_eq!(queue_len(dir.path()), 0);
+    }
+
+    #[test]
+    fn metrics_append_and_report_growth() {
+        let dir = tempfile::tempdir().unwrap();
+        snapshot_metrics(dir.path(), "9", "me", 10, 1, 2, 100, 0, 0, 1_000);
+        snapshot_metrics(dir.path(), "9", "me", 40, 3, 5, 900, 2, 1, 2_000);
+        let (first, latest, samples) = metric_growth(dir.path(), "9").expect("growth");
+        assert_eq!((first, latest, samples), (100, 900, 2));
+        let daily = daily_metrics(dir.path(), 0);
+        assert_eq!(daily.len(), 1);
+        assert_eq!(daily[0].1, 1, "one distinct post that day");
+        assert_eq!(daily[0].5, 1_000, "views summed");
+    }
+
+    #[test]
+    fn best_times_and_hashtags_rank() {
+        let dir = tempfile::tempdir().unwrap();
+        replace_best_times(dir.path(), "me", &[(2, 9, 500), (2, 17, 900)], 1);
+        let times = best_times(dir.path(), "me", 5);
+        assert_eq!(times[0], (2, 17, 900));
+        let tags = hashtags_in("ship it #AI and #build #AI");
+        assert_eq!(tags, vec!["#ai", "#build"]);
+        record_hashtags(dir.path(), &tags, 100, 1_000, 5);
+        record_hashtags(dir.path(), &tags, 300, 3_000, 6);
+        let top = top_hashtags(dir.path(), 5);
+        assert!(top.iter().any(|(tag, uses, avg)| tag == "#ai" && *uses == 2 && *avg == 200));
+    }
+
+    #[test]
+    fn inbox_competitors_links_and_activity() {
+        let dir = tempfile::tempdir().unwrap();
+        upsert_inbox(dir.path(), "t1", "me", "ada", "hi", "https://x.com/ada/status/t1", "mention", 10);
+        assert_eq!(unread_count(dir.path()), 1);
+        set_inbox_status(dir.path(), "t1", "read");
+        assert_eq!(unread_count(dir.path()), 0);
+        assert_eq!(inbox(dir.path(), 5).len(), 1);
+
+        add_competitor(dir.path(), "rival", "Rival", 1);
+        snapshot_competitor(dir.path(), "rival", 1_000, 50, 20, 10);
+        snapshot_competitor(dir.path(), "rival", 1_500, 60, 25, 20);
+        assert_eq!(competitor_growth(dir.path(), "rival"), Some((1_000, 1_500, 2)));
+        assert_eq!(competitors(dir.path()), vec!["rival".to_string()]);
+        remove_competitor(dir.path(), "rival");
+        assert!(competitors(dir.path()).is_empty());
+
+        record_click(dir.path(), "https://example.com/x", "x", "launch", 5);
+        assert_eq!(clicks_for(dir.path(), "https://example.com/x"), 1);
+
+        log_activity(dir.path(), "post", "published a thread", 7);
+        assert_eq!(recent_activity(dir.path(), 5).len(), 1);
+    }
+}
