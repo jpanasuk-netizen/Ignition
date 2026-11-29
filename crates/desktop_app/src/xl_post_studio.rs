@@ -163,6 +163,28 @@ pub(crate) fn publish_status_line(elapsed_secs: u64) -> String {
     }
 }
 
+/// X quietly refuses repeat text and fast retries. When a failure looks like
+/// that, say it in the same breath as the error, not in a docs page.
+pub(crate) fn publish_failure_hint(error: &str) -> String {
+    let lower = error.to_lowercase();
+    let rejected = [
+        "duplicate",
+        "rate limit",
+        "blocked",
+        "spam",
+        "too many",
+        "try again",
+        "not authorized",
+    ]
+    .iter()
+    .any(|word| lower.contains(word));
+    if rejected {
+        " X often blocks repeat or rapid posts — change a few words, wait a minute, then send again.".to_string()
+    } else {
+        String::new()
+    }
+}
+
 impl TrendsDesk {
     /// Active provider and isolated config without falling back silently.
     pub(crate) fn apply_provider_config(
@@ -308,7 +330,7 @@ impl TrendsDesk {
         cx.notify();
     }
 
-    pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<Self>) {
+pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<Self>) {
         if self.studio.generating {
             self.studio.status = "Already drafting in Studio…".into();
             cx.notify();
@@ -580,22 +602,22 @@ impl TrendsDesk {
                         let url = termy_x::trends_desk::reply_link(&receipt);
                         desk.studio.published_url = url.clone();
                         // Durable record: this is what the streak and the
-                        // growth charts read.
+                        // growth charts read. A post can succeed without a
+                        // parseable link; it still counts, so give it an id.
                         let card_id = url
                             .as_deref()
                             .and_then(termy_x::trends_desk::status_id_from_url)
-                            .unwrap_or_default();
-                        if !card_id.is_empty() {
-                            termy_x::trends_desk::mc_schema::record_published(
-                                &desk.data_root,
-                                &card_id,
-                                &desk.settings.reply_as,
-                                &published_text,
-                                url.as_deref().unwrap_or_default(),
-                                "studio",
-                                termy_x::time::unix_now(),
-                            );
-                        }
+                            .filter(|id| !id.is_empty())
+                            .unwrap_or_else(|| format!("studio-{}", termy_x::time::unix_now()));
+                        termy_x::trends_desk::mc_schema::record_published(
+                            &desk.data_root,
+                            &card_id,
+                            &desk.settings.reply_as,
+                            &published_text,
+                            url.as_deref().unwrap_or_default(),
+                            "studio",
+                            termy_x::time::unix_now(),
+                        );
                         // The send leaves the composer: a full box reads as
                         // "not sent". The text is safe in Done, with its link
                         // right below in the Live row.
@@ -615,11 +637,18 @@ impl TrendsDesk {
                         );
                     }
                     Err(error) => {
-                        desk.studio.status = format!("Publish failed after {elapsed}s: {error}");
+                        let hint = publish_failure_hint(&error);
+                        desk.studio.status =
+                            format!("Publish failed after {elapsed}s: {error}{hint}");
                         desk.action_note = desk.studio.status.clone();
+                        let one_line = termy_x::trends_desk::redact_log(&error);
+                        let one_line: String = one_line
+                            .chars()
+                            .map(|ch| if ch == '\n' || ch == '\r' { ' ' } else { ch })
+                            .collect();
                         termy_x::trends_desk::append_desk_log(
                             &desk.data_root,
-                            &format!("publish: failed after {elapsed}s"),
+                            &format!("publish: failed after {elapsed}s: {one_line}"),
                         );
                     }
                 }
@@ -1543,6 +1572,20 @@ mod tests {
         assert!(
             late.contains("Chrome") && late.contains("3 minutes"),
             "the long wait names the thing to check: {late}"
+        );
+    }
+
+    /// X refuses repeat text without saying much. The hint rides along with
+    /// the failure so the fix is in the same sentence.
+    #[test]
+    fn failures_that_look_like_x_refusal_get_the_retry_hint() {
+        let hint = publish_failure_hint("OpenCLI replied: Duplicate content detected");
+        assert!(hint.contains("change a few words"), "{hint}");
+        assert!(publish_failure_hint("Rate limit exceeded").contains("wait a minute"));
+        assert!(
+            publish_failure_hint("Connection refused")
+                .is_empty(),
+            "a plain network error needs no anti-spam lecture"
         );
     }
 }

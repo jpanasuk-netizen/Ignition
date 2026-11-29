@@ -594,9 +594,7 @@ pub fn post_tweet_opencli(
             }
             previous_url = Some(url);
         } else if index + 1 < parts.len() {
-            return Err(
-                "Part 1 posted, but OpenCLI did not return its URL to chain the thread.".into(),
-            );
+            return Err(chain_failure_error(&stdout, index + 1, parts.len()));
         }
     }
     if let Some(url) = first_url {
@@ -604,6 +602,16 @@ pub fn post_tweet_opencli(
     } else {
         Ok("post receipt · published".into())
     }
+}
+
+/// Part `posted_part` went out but its link never came back, so the rest of
+/// the thread was not chained. The dangerous failure: the sent part is real
+/// and a blind retry duplicates it on the timeline.
+pub fn chain_failure_error(stdout: &str, posted_part: usize, total: usize) -> String {
+    let snippet: String = stdout.trim().chars().take(160).collect();
+    format!(
+        "Part {posted_part} of {total} posted, but OpenCLI's reply did not include its link, so the rest was NOT sent. Check your profile before retrying — reposting the same text may duplicate it. OpenCLI replied: {snippet}"
+    )
 }
 
 /// Detect the active X @handle from OpenCLI's `whoami` command on the desk profile.
@@ -993,6 +1001,18 @@ mod tests {
     use crate::trends_desk::OutcomeKind;
     use serde_json::{Value, json};
     use std::sync::atomic::AtomicBool;
+
+    /// The chain failure must tell the user the truth: part 1 is live, the
+    /// rest did not send, and a blind retry duplicates it. This exact bug
+    /// littered a timeline with thread openers.
+    #[test]
+    fn chain_failure_says_part_is_live_and_shows_the_reply() {
+        let error = chain_failure_error("{\"ok\":true}", 1, 3);
+        assert!(error.contains("Part 1 of 3 posted"), "{error}");
+        assert!(error.contains("NOT sent"), "{error}");
+        assert!(error.contains("duplicate"), "{error}");
+        assert!(error.contains("{\"ok\":true}"), "reply snippet included: {error}");
+    }
 
     fn config(dir: &std::path::Path) -> XConfig {
         XConfig {
