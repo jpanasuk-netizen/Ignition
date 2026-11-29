@@ -344,7 +344,9 @@ impl TrendsDesk {
                                 desk.studio.editor = ReplyEditor::new(&first);
                                 desk.studio.status = format!("Drafted {} opening angles with {who}. Pick & refine your favorite.", desk.studio.variants.len());
                             } else {
-                                desk.studio.status = format!("{who} returned blank text. Try another method or topic.");
+                                desk.studio.status = format!(
+                                    "{who} answered with status text, not a post — usually a model or sign-in problem. Check Settings → MODEL, then press Draft again."
+                                );
                             }
                         }
                     }

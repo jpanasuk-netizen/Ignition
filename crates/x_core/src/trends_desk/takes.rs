@@ -13,19 +13,29 @@ pub fn is_template_angle(text: &str) -> bool {
 }
 
 pub fn is_provider_failure(text: &str) -> bool {
-    let lower = text.to_lowercase();
-    // "credit" by itself is ordinary spicy copy ("no credit for that").
-    // Only the payment phrases are a provider failure.
-    lower.contains("402")
-        || lower.contains("401")
-        || lower.contains("payment required")
-        || lower.contains("credits depleted")
-        || lower.contains("insufficient credit")
-        || lower.contains("no reply:")
-        || lower.contains("every provider in the fallback chain")
-        || text.contains('⚠')
-        || is_template_angle(text)
-}
+  let lower = text.to_lowercase();
+  // "credit" by itself is ordinary spicy copy ("no credit for that").
+  // Only the payment phrases are a provider failure.
+  lower.contains("402")
+  || lower.contains("401")
+  || lower.contains("payment required")
+  || lower.contains("credits depleted")
+  || lower.contains("insufficient credit")
+  || lower.contains("no reply:")
+  || lower.contains("every provider in the fallback chain")
+  // CLI status lines. A take is reply text; it does not talk about keys,
+  // sign-in or limits. Multi-word on purpose, so ordinary copy survives.
+  || lower.contains("api key")
+  || lower.contains("rate limit")
+  || lower.contains("usage limit")
+  || lower.contains("not logged in")
+  || lower.contains("log in to")
+  || lower.contains("session expired")
+  || lower.contains("unauthorized")
+  || lower.contains("overloaded")
+  || text.contains('⚠')
+  || is_template_angle(text)
+  }
 
 pub fn honest_failure(reasons: &[String]) -> String {
     let reason = reasons
@@ -1098,6 +1108,23 @@ pub(crate) fn kill_pid(pid: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// CLI status lines are provider failures, never takes. The exact string
+    /// here is what `grok models` prints when its default model needs its own
+    /// key — it used to sail through as reply text and the studio stripped it
+    /// to blank.
+    #[test]
+    fn provider_status_lines_are_failures_not_takes() {
+        assert!(is_provider_failure(
+            "Model 'openai' is using its own API key."
+        ));
+        assert!(is_provider_failure("Rate limit exceeded. Try again later."));
+        assert!(is_provider_failure("Not logged in. Run `opencli login`."));
+        assert!(is_provider_failure("Session expired — sign in again."));
+        // Ordinary copy must keep passing.
+        assert!(!is_provider_failure("No credit for that take, it was all you."));
+        assert!(!is_provider_failure("The API of the 1970s was the postal service."));
+    }
 
     #[test]
     fn chain_skips_failures_and_never_invents_a_template() {
