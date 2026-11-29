@@ -4,6 +4,7 @@
 
 mod content_map;
 mod hook;
+pub(crate) mod idea_library;
 mod vault;
 
 pub use content_map::{

@@ -90,13 +90,13 @@ impl TrendsDesk {
                     .items_center()
                     .justify_between()
                     .gap(px(8.0))
-                    .child(heading("Content Map · Your X Strategy"))
+                    .child(heading("Ideas"))
                     .child(button(
                         "desk-map-starter",
                         if map.topics.is_empty() {
-                            "Load Starter Map"
+                            "Load the idea library"
                         } else {
-                            "Reset to Starter Map"
+                            "Reload the idea library"
                         },
                         map.topics.is_empty(),
                         cx.listener(|this, _, _, cx| {
@@ -106,7 +106,7 @@ impl TrendsDesk {
                     )),
             )
             .child(muted(
-                "What this is for: define who you help (Point A → Point B) and your 2–3 core topics so you never stare at a blank box. Pick an idea and click 'Studio →' to draft a ready-to-publish post.",
+                "Pick any idea and press 'Draft this' — it opens in Write, ready to go. The library has 22 topics and hundreds of ideas, matched to the niche in your Settings. Reload it any time; reloading replaces the list below.",
             ))
             .child(muted(map_status_line(map)))
             .children((!self.dk.note.is_empty()).then(|| {
@@ -246,8 +246,8 @@ impl TrendsDesk {
                         )
                         .child(button(
                             SharedString::from(format!("desk-map-idea-studio-{t}-{s}-{i}")),
-                            "Studio →",
-                            false,
+                            "Draft this →",
+                            true,
                             cx.listener(move |this, _, _, cx| {
                                 this.open_studio_from_idea(t, s, i, cx);
                             }),

@@ -454,80 +454,10 @@ pub fn analyze_post_quality(text: &str, thread: bool) -> StudioQuality {
     }
 }
 
+/// The starter map is the idea library: frames × subjects × niche, hundreds
+/// of distinct ideas. Kept here as the public door the UI already calls.
 pub fn starter_content_map(focus: &str) -> ContentMap {
-    let niche = if focus.trim().is_empty() {
-        "AI & Software"
-    } else {
-        focus.trim()
-    };
-    ContentMap {
-        point_a: format!("Overwhelmed by {niche} noise, guessing what to post or build next"),
-        point_b: format!("Using repeatable {niche} systems, shipping faster, and attracting high-signal peers"),
-        topics: vec![
-            MapTopic {
-                name: niche.to_string(),
-                subtopics: vec![
-                    MapSubtopic {
-                        name: "Workflows & Systems".into(),
-                        ideas: vec![
-                            super::dankoe::MapIdea {
-                                text: format!("The smallest daily {niche} habit that actually saves hours"),
-                                draft_id: None,
-                            },
-                            super::dankoe::MapIdea {
-                                text: format!("Why most {niche} advice sounds smart but breaks in practice"),
-                                draft_id: None,
-                            },
-                            super::dankoe::MapIdea {
-                                text: "My 3-step checklist before trusting any new tool".into(),
-                                draft_id: None,
-                            },
-                        ],
-                    },
-                    MapSubtopic {
-                        name: "Contrarian Lessons".into(),
-                        ideas: vec![
-                            super::dankoe::MapIdea {
-                                text: "Something unpopular I learned by testing instead of reading threads".into(),
-                                draft_id: None,
-                            },
-                            super::dankoe::MapIdea {
-                                text: "Stop optimizing the wrong bottleneck first".into(),
-                                draft_id: None,
-                            },
-                            super::dankoe::MapIdea {
-                                text: "One question I ask every serious builder in this space".into(),
-                                draft_id: None,
-                            },
-                        ],
-                    },
-                ],
-            },
-            MapTopic {
-                name: "Building in Public".into(),
-                subtopics: vec![
-                    MapSubtopic {
-                        name: "Shipping & Iteration".into(),
-                        ideas: vec![
-                            super::dankoe::MapIdea {
-                                text: "A bug or mistake I hit today and how I diagnosed it".into(),
-                                draft_id: None,
-                            },
-                            super::dankoe::MapIdea {
-                                text: "How I turn messy raw notes into clear outputs".into(),
-                                draft_id: None,
-                            },
-                            super::dankoe::MapIdea {
-                                text: "What actually moved the needle this week vs busywork".into(),
-                                draft_id: None,
-                            },
-                        ],
-                    },
-                ],
-            },
-        ],
-        tags: Default::default(),
-    }
+    super::dankoe::idea_library::starter_content_map(focus)
 }
 
 pub fn cycle_hook_id(current: Option<u8>, delta: i32) -> Option<u8> {
@@ -737,5 +667,58 @@ mod tests {
         assert!(!starter.point_a.is_empty());
         assert!(!starter.point_b.is_empty());
         assert!(starter.topics.len() >= 2);
+    }
+
+    /// "Starter map" is the whole idea library the user loads from. Three
+    /// straws was the complaint: it must read as an overwhelming-but-browsable
+    /// shelf, every idea distinct, nothing left unfilled.
+    #[test]
+    fn the_starter_map_is_a_library_not_three_straws() {
+        for niche in ["AI", "law", ""] {
+            let map = starter_content_map(niche);
+            let niche = if niche.is_empty() { "AI & Software" } else { niche };
+            assert!(map.topics.len() >= 20, "topics: {}", map.topics.len());
+            let subtopics: usize = map.topics.iter().map(|t| t.subtopics.len()).sum();
+            assert!(subtopics >= 40, "subtopics: {subtopics}");
+            let total: usize = map
+                .topics
+                .iter()
+                .flat_map(|t| t.subtopics.iter())
+                .map(|s| s.ideas.len())
+                .sum();
+            assert!(total >= 400, "ideas: {total} — the shelf is too thin");
+            for topic in &map.topics {
+                assert!(!topic.subtopics.is_empty(), "topic {} has no subtopics", topic.name);
+                for sub in &topic.subtopics {
+                    assert!(
+                        sub.ideas.len() >= 8,
+                        "subtopic {} too thin: {} ideas",
+                        sub.name,
+                        sub.ideas.len()
+                    );
+                }
+            }
+            let mut seen = std::collections::HashSet::new();
+            for idea in map
+                .topics
+                .iter()
+                .flat_map(|t| t.subtopics.iter())
+                .flat_map(|s| s.ideas.iter())
+            {
+                assert!(seen.insert(idea.text.as_str()), "duplicate: {}", idea.text);
+                assert!(idea.text.len() <= 240, "too long: {}", idea.text);
+                assert!(!idea.text.contains('{'), "unfilled: {}", idea.text);
+                assert!(!idea.text.trim().is_empty());
+            }
+            // The niche must actually reach the ideas.
+            let mentions = map
+                .topics
+                .iter()
+                .flat_map(|t| t.subtopics.iter())
+                .flat_map(|s| s.ideas.iter())
+                .filter(|idea| idea.text.contains(niche))
+                .count();
+            assert!(mentions >= 50, "niche barely appears: {mentions} ideas");
+        }
     }
 }
