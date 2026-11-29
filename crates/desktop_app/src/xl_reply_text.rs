@@ -6,6 +6,9 @@
 //! are remembered in `TrendsDesk::reply_layout` so clicks, drags, and
 //! Up/Down/Home/End move over exactly the rows on screen.
 
+use std::cell::RefCell;
+use std::hash::{Hash, Hasher};
+
 use gpui_kit::{
     AppContext, Bounds, ContentMask, Context, Font, FontWeight, Hsla, InteractiveElement,
     IntoElement, MouseButton, ParentElement, Pixels, SharedString, StatefulInteractiveElement,
@@ -22,6 +25,9 @@ pub(crate) const REPLY_FONT: f32 = 15.0;
 pub(crate) const REPLY_LINE: f32 = 22.0;
 /// Room kept at the right edge so the caret after the last glyph is visible.
 const CARET_ROOM: f32 = 3.0;
+/// The caret blink period, in milliseconds. On/off halves of 530ms, the
+/// cadence most editors use.
+pub(crate) const CARET_BLINK_MS: u64 = 530;
 
 struct ReplySnap {
     text: String,
@@ -29,6 +35,61 @@ struct ReplySnap {
     selection: Option<(usize, usize)>,
     /// Drafting…/streaming text: painted dim, no caret.
     dim: bool,
+    /// The blink phase at element-build time. False = this frame hides the
+    /// caret; the blink loop repaints with it true again.
+    caret_on: bool,
+}
+
+/// The expensive half of a paint: per-grapheme widths from shaping every hard
+/// line, plus the soft wrap. Text and box width barely ever change, so the
+/// cache turns a caret blink or selection drag into a reuse instead of a full
+/// re-measure of every glyph.
+struct MeasureCache {
+    key: u64,
+    max_w: f32,
+    widths: Vec<f32>,
+    ranges: Vec<(usize, usize)>,
+    advance: f32,
+}
+
+thread_local! {
+    static MEASURE: RefCell<Option<MeasureCache>> = const { RefCell::new(None) };
+}
+
+/// Identity of a measurement: the text and the width it wraps to.
+fn measure_key(text: &str, max_w: f32) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    max_w.to_bits().hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Cached measurement for this text and width, if nothing changed since the
+/// last paint.
+fn cached_measure(text: &str, max_w: f32) -> Option<(Vec<f32>, Vec<(usize, usize)>, f32)> {
+    let key = measure_key(text, max_w);
+    MEASURE.with(|slot| {
+        let guard = slot.borrow();
+        let cached = guard.as_ref()?;
+        if cached.key == key && cached.max_w == max_w {
+            Some((cached.widths.clone(), cached.ranges.clone(), cached.advance))
+        } else {
+            None
+        }
+    })
+}
+
+fn store_measure(text: &str, max_w: f32, widths: Vec<f32>, ranges: Vec<(usize, usize)>, advance: f32) {
+    let key = measure_key(text, max_w);
+    MEASURE.with(|slot| {
+        *slot.borrow_mut() = Some(MeasureCache {
+            key,
+            max_w,
+            widths,
+            ranges,
+            advance,
+        });
+    });
 }
 
 struct ReplyPaint {
@@ -104,6 +165,7 @@ impl TrendsDesk {
                 .map(|(a, b)| (a.min(len), b.min(len)))
                 .filter(|(a, b)| a < b),
             dim,
+            caret_on: self.caret_blink_on,
         };
         let entity = cx.entity();
         div()
@@ -178,39 +240,48 @@ fn paint_reply(
     let selection_color = color(0x7af6ff, 0.35);
     let caret_color = color(0x7af6ff, 1.0);
 
-    // Measure each grapheme on its hard line.
+    // Measure each grapheme on its hard line — once. If the text and width
+    // are unchanged since the last paint (a caret blink, a selection drag),
+    // the cached widths and wrap are exact, and the whole shaping pass is
+    // skipped.
     let graphemes = grapheme_ranges(text);
-    let mut widths = vec![0.0_f32; graphemes.len()];
-    let mut k = 0usize;
-    for (hs, he) in hard_lines(text) {
-        while k < graphemes.len() && graphemes[k].0 < hs {
-            k += 1;
-        }
-        if hs >= he {
-            continue;
-        }
-        let slice = &text[hs..he];
-        let shaped = window.text_system().shape_line(
-            slice.to_string().into(),
-            px(REPLY_FONT),
-            &run(slice.len(), &font, text_color),
-            None,
-        );
-        while k < graphemes.len() && graphemes[k].1 <= he {
-            let (gs, ge) = graphemes[k];
-            let x0: f32 = shaped.x_for_index(gs - hs).into();
-            let x1: f32 = shaped.x_for_index(ge - hs).into();
-            widths[k] = (x1 - x0).max(0.0);
-            k += 1;
-        }
-    }
-    let measured: f32 = widths.iter().sum();
-    let advance = if graphemes.is_empty() {
-        REPLY_FONT * 0.55
+    let (widths, ranges, advance) = if let Some(cached) = cached_measure(text, max_w) {
+        cached
     } else {
-        (measured / graphemes.len() as f32).max(1.0)
+        let mut widths = vec![0.0_f32; graphemes.len()];
+        let mut k = 0usize;
+        for (hs, he) in hard_lines(text) {
+            while k < graphemes.len() && graphemes[k].0 < hs {
+                k += 1;
+            }
+            if hs >= he {
+                continue;
+            }
+            let slice = &text[hs..he];
+            let shaped = window.text_system().shape_line(
+                slice.to_string().into(),
+                px(REPLY_FONT),
+                &run(slice.len(), &font, text_color),
+                None,
+            );
+            while k < graphemes.len() && graphemes[k].1 <= he {
+                let (gs, ge) = graphemes[k];
+                let x0: f32 = shaped.x_for_index(gs - hs).into();
+                let x1: f32 = shaped.x_for_index(ge - hs).into();
+                widths[k] = (x1 - x0).max(0.0);
+                k += 1;
+            }
+        }
+        let measured: f32 = widths.iter().sum();
+        let advance = if graphemes.is_empty() {
+            REPLY_FONT * 0.55
+        } else {
+            (measured / graphemes.len() as f32).max(1.0)
+        };
+        let ranges = wrap_by_width(text, &widths, max_w);
+        store_measure(text, max_w, widths.clone(), ranges.clone(), advance);
+        (widths, ranges, advance)
     };
-    let ranges = wrap_by_width(text, &widths, max_w);
     let caret_row = line_index(&ranges, snap.caret);
 
     let mut quads = Vec::new();
@@ -253,7 +324,7 @@ fn paint_reply(
                 ));
             }
         }
-        if !snap.dim && snap.selection.is_none() && row == caret_row {
+        if !snap.dim && snap.caret_on && snap.selection.is_none() && row == caret_row {
             let caret_x = (left + x_at(snap.caret)).min(left + width - 2.0);
             quads.push(fill(
                 Bounds::new(

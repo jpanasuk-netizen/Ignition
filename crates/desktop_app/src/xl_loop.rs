@@ -130,6 +130,14 @@ impl TrendsDesk {
         }
     }
 
+    /// Trade the before/after. Typing your "after" into Point A is the
+    /// natural mistake, so fixing it is one click, not two cut-and-pastes.
+    pub(crate) fn map_swap_points(&mut self) {
+        self.dk.map.swap_points();
+        self.save_map();
+        self.dk.note = "Swapped Point A and Point B.".into();
+    }
+
     // ── content map actions ────────────────────────────────────────────────
 
     fn map_add(&mut self, level: u8) {
@@ -291,7 +299,8 @@ impl TrendsDesk {
             sub: Some(0),
         };
         self.save_map();
-        self.dk.note = "Loaded starter Content Map! Edit Point A/B, add your own ideas, or click 'Studio →' on any idea to draft a post.".into();
+        self.dk.note =
+            "Idea library loaded! Pick any idea and press 'Draft this' to open it in Write.".into();
     }
 
     fn ai_reasons(&mut self, id: String, cx: &mut Context<Self>) {

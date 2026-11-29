@@ -119,6 +119,7 @@ impl TrendsDesk {
                 div()
                     .flex()
                     .flex_wrap()
+                    .items_center()
                     .gap(px(8.0))
                     .child(self.field_chip(
                         "desk-map-a",
@@ -126,6 +127,15 @@ impl TrendsDesk {
                         &map.point_a,
                         Field::MapPointA,
                         cx,
+                    ))
+                    .child(button(
+                        "desk-map-swap",
+                        "Swap ↔",
+                        false,
+                        cx.listener(|this, _, _, cx| {
+                            this.map_swap_points();
+                            cx.notify();
+                        }),
                     ))
                     .child(self.field_chip(
                         "desk-map-b",

@@ -62,6 +62,19 @@ fn content_map_rejects_blank_duplicate_and_overflow() {
 }
 
 #[test]
+fn swap_points_trades_the_before_and_after() {
+    let mut map = ContentMap::default();
+    map.point_a = "stuck".into();
+    map.point_b = "free".into();
+    map.swap_points();
+    assert_eq!(map.point_a, "free");
+    assert_eq!(map.point_b, "stuck");
+    // A second swap puts it back: the button is a toggle.
+    map.swap_points();
+    assert_eq!(map.point_a, "stuck");
+}
+
+#[test]
 fn draft_tags_cycle_through_subtopics_and_clear() {
     let mut map = filled_map();
     let paths = map.subtopic_paths();

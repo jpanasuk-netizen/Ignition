@@ -70,6 +70,13 @@ fn same(left: &str, right: &str) -> bool {
 }
 
 impl ContentMap {
+    /// Trade places with the before/after. Wrong order is the natural
+    /// mistake — "escape this" typed into Point B — so fixing it should take
+    /// one click, not cutting and pasting both fields.
+    pub fn swap_points(&mut self) {
+        std::mem::swap(&mut self.point_a, &mut self.point_b);
+    }
+
     pub fn add_topic(&mut self, name: &str) -> Result<usize, String> {
         let name = clean(name)?;
         if self.topics.iter().any(|topic| same(&topic.name, &name)) {

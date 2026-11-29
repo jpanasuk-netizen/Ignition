@@ -41,6 +41,9 @@ const FRAMES: &[&str] = &[
     "Where most people quit {x} — and how to push through",
     "What I would tell someone starting {x} tomorrow",
     "The one metric that matters for {x}",
+    "{x} in one sentence, no buzzwords",
+    "The part of {x} I got completely backwards",
+    "Why I keep coming back to {x}",
 ];
 
 /// The shelf: `(topic name, [(subtopic name, subjects)])`. Subjects may
@@ -614,16 +617,17 @@ fn render(frame: &str, subject: &str, niche: &str) -> String {
     frame.replace("{x}", &subject)
 }
 
-/// Two rotating frames per subject: each subtopic rotates through the frame
-/// list by position, so neighbors read differently and every rebuild is
-/// identical.
+/// Three rotating frames per subject: each subtopic rotates through the
+/// frame list by position, so neighbors read differently and every rebuild
+/// is identical.
 fn ideas_for(subjects: &[&str], sub_index: usize, niche: &str) -> Vec<MapIdea> {
-    let mut out: Vec<MapIdea> = Vec::with_capacity(subjects.len() * 2);
+    let mut out: Vec<MapIdea> = Vec::with_capacity(subjects.len() * 3);
     for (position, subject) in subjects.iter().enumerate() {
         let subject = subject.replace("{niche}", niche);
         let first = FRAMES[(sub_index + position) % FRAMES.len()];
         let second = FRAMES[(sub_index + position + 13) % FRAMES.len()];
-        for frame in [first, second] {
+        let third = FRAMES[(sub_index + position + 5) % FRAMES.len()];
+        for frame in [first, second, third] {
             let text = render(frame, &subject, "");
             if out.iter().any(|idea| idea.text == text) {
                 continue;
@@ -652,9 +656,10 @@ pub fn starter_content_map(focus: &str) -> ContentMap {
             name: topic_name.to_string(),
             subtopics: subs
                 .iter()
-                .map(|(sub_name, subjects)| MapSubtopic {
+                .enumerate()
+                .map(|(sub_index, (sub_name, subjects))| MapSubtopic {
                     name: sub_name.to_string(),
-                    ideas: ideas_for(subjects, 0, niche),
+                    ideas: ideas_for(subjects, sub_index * 3, niche),
                 })
                 .collect(),
         })
@@ -681,14 +686,21 @@ mod tests {
     }
 
     #[test]
-    fn ideas_for_produces_two_distinct_ideas_per_subject() {
+    fn ideas_for_produces_three_distinct_ideas_per_subject() {
         let ideas = ideas_for(&["pricing {niche}", "automation in {niche}"], 0, "AI");
-        assert_eq!(ideas.len(), 4);
+        assert_eq!(ideas.len(), 6);
         let texts: std::collections::HashSet<&str> =
             ideas.iter().map(|idea| idea.text.as_str()).collect();
-        assert_eq!(texts.len(), 4, "frames must not collide within a subtopic");
+        assert_eq!(texts.len(), 6, "frames must not collide within a subtopic");
         for idea in &ideas {
             assert!(!idea.text.contains("niche"), "unresolved: {}", idea.text);
         }
+        // A different subtopic index rotates to different frames.
+        let other = ideas_for(&["pricing {niche}", "automation in {niche}"], 3, "AI");
+        let overlap = other
+            .iter()
+            .filter(|idea| texts.contains(idea.text.as_str()))
+            .count();
+        assert_eq!(overlap, 0, "rotation must change the frame set");
     }
 }

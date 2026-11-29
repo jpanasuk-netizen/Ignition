@@ -686,12 +686,12 @@ mod tests {
                 .flat_map(|t| t.subtopics.iter())
                 .map(|s| s.ideas.len())
                 .sum();
-            assert!(total >= 400, "ideas: {total} — the shelf is too thin");
+            assert!(total >= 950, "ideas: {total} — the shelf is too thin");
             for topic in &map.topics {
                 assert!(!topic.subtopics.is_empty(), "topic {} has no subtopics", topic.name);
                 for sub in &topic.subtopics {
                     assert!(
-                        sub.ideas.len() >= 8,
+                        sub.ideas.len() >= 20,
                         "subtopic {} too thin: {} ideas",
                         sub.name,
                         sub.ideas.len()

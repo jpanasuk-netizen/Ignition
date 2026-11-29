@@ -150,6 +150,8 @@ pub struct TrendsDesk {
     pub(crate) reply_edit: Option<termy_x::draft_edit::ReplyEditor>,
     pub(crate) reply_drag: bool,
     pub(crate) reply_layout: termy_x::draft_edit::ReplyLayout,
+    /// The blink phase every text editor paints its caret with.
+    pub(crate) caret_blink_on: bool,
     pub(crate) provider_menu: bool,
     pub(crate) extra_models: Vec<(String, String)>,
     pub(crate) verify_line: String,
@@ -345,6 +347,7 @@ impl TrendsDesk {
             reply_edit: None,
             reply_drag: false,
             reply_layout: termy_x::draft_edit::ReplyLayout::default(),
+            caret_blink_on: true,
             provider_menu: false,
             extra_models: Vec::new(),
             verify_line: String::new(),
@@ -459,8 +462,32 @@ impl TrendsDesk {
         self.refresh_ignition(cx);
         self.spawn_ignition_capture(cx);
         self.spawn_follow(cx);
+        self.spawn_blink(cx);
         self.probe_hermes_models(cx);
         self.seed_agent_file();
+    }
+
+    /// Flip the caret's blink phase while an editor is open. Repaints only
+    /// when it matters: no notify at all while no text field has focus.
+    fn spawn_blink(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(
+                        crate::xl_reply_text::CARET_BLINK_MS,
+                    ))
+                    .await;
+                let _ = this.update(cx, |desk, cx| {
+                    let editor_active = desk.field.is_some()
+                        || desk.popout.as_ref().is_some_and(|pop| pop.open);
+                    if editor_active {
+                        desk.caret_blink_on = !desk.caret_blink_on;
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
     }
 
     /// Hourly metric capture plus a brief refresh, so "did it work" fills in
