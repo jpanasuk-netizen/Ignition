@@ -42,6 +42,8 @@ pub fn brief(root: &Path, now: i64) -> IgnitionBrief {
         .map(|mark| mark.card_id)
         .collect();
     out.replies = today_replies(root, &replied, now);
+    out.idea = first_content_map_idea(&crate::trends_desk::dankoe::load_content_map(root))
+        .or_else(|| first_draft_idea(root));
 
     let daily = mc_schema::daily_metrics(root, now - 30 * 86_400);
     out.did_it_work = did_it_work(root, &daily, now, &out.date);
@@ -56,6 +58,48 @@ pub fn brief(root: &Path, now: i64) -> IgnitionBrief {
         None
     };
     out
+}
+
+/// The first Content Map idea, if the map has any.
+fn first_content_map_idea(
+    map: &crate::trends_desk::dankoe::ContentMap,
+) -> Option<super::PostIdea> {
+    for topic in &map.topics {
+        for sub in &topic.subtopics {
+            if let Some(idea) = sub.ideas.first() {
+                let text = idea.text.clone();
+                return Some(super::PostIdea {
+                    title: text.chars().take(60).collect(),
+                    text,
+                    source: super::IdeaSource::ContentMap,
+                });
+            }
+        }
+    }
+    None
+}
+
+/// The newest saved draft that is an original post, not a reply. Drafts carry
+/// a `tone` of `reply` when they were written as a reply.
+fn first_draft_idea(root: &Path) -> Option<super::PostIdea> {
+    let path = crate::trends_desk::drafts_file(root);
+    let rows = crate::drafts::load_drafts(&path);
+    rows.into_iter()
+        .filter(|row| {
+            !row.tone
+                .as_deref()
+                .is_some_and(|tone| tone.eq_ignore_ascii_case("reply"))
+        })
+        .filter(|row| !row.text.trim().is_empty())
+        .max_by(|left, right| left.created_at.cmp(&right.created_at))
+        .map(|row| {
+            let text = row.text.trim().to_string();
+            super::PostIdea {
+                title: text.chars().take(60).collect(),
+                text,
+                source: super::IdeaSource::Draft,
+            }
+        })
 }
 
 /// Today's picks from the posts table, minus anything already replied to.
