@@ -146,7 +146,11 @@ impl TrendsDesk {
                         div()
                             .text_size(px(12.0))
                             .text_color(rgb(TX_SECONDARY))
-                            .child("Trends Desk"),
+                            .child(if self.settings.reply_as.trim().is_empty() {
+                                "Plan. Draft. Post.".to_string()
+                            } else {
+                                format!("Posting as {}", self.settings.reply_as.trim())
+                            }),
                     )
                     .child(
                         div()
@@ -164,7 +168,7 @@ impl TrendsDesk {
                         div()
                             .text_size(px(11.0))
                             .text_color(rgb(AC_CYAN))
-                            .child(self.hermes_pill.clone()),
+                            .child(self.draft_provider_line()),
                     )
                     .children((!self.action_note.is_empty()).then(|| {
                         div()
@@ -855,6 +859,7 @@ impl TrendsDesk {
             .child(section_hint(
                 "Runs through the CLI already installed on this machine. cmcd is Command Code and is the default.",
             ))
+            .child(section_hint(&format!("Local model backend: {}", self.hermes_pill)))
             // ── cadence ───────────────────────────────────────────────────
             .child(section_title("WHEN IT RUNS"))
             .child(
@@ -1073,6 +1078,17 @@ impl TrendsDesk {
                 cx.notify();
             }))
         }
+
+    /// The header line that names what drafts actually run on. The old pill
+    /// said "Hermes agent @url" no matter which provider was chosen, which
+    /// read as a error message parked in the title bar.
+    pub(crate) fn draft_provider_line(&self) -> String {
+        let label = termy_x::trends_desk::provider_label(&self.settings.take_provider);
+        match termy_x::trends_desk::provider_model(&self.settings.take_provider) {
+            Some(model) => format!("AI drafts via {label} · {model}"),
+            None => format!("AI drafts via {label}"),
+        }
+    }
 
     pub(crate) fn footer(&self) -> gpui_kit::AnyElement {
         div()
