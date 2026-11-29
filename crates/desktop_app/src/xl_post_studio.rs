@@ -50,6 +50,9 @@ pub(crate) struct StudioUi {
     pub(crate) status: String,
     pub(crate) published_url: Option<String>,
     pub(crate) generation: u64,
+    /// When the current publish started, so the status line can show real
+    /// elapsed time instead of a frozen "Publishing…".
+    pub(crate) publish_started: Option<std::time::Instant>,
     /// Method, tone, hook and topic chips stay folded until asked for. The
     /// main loop is type or press Draft.
     pub(crate) show_options: bool,
@@ -79,6 +82,7 @@ impl Default for StudioUi {
             status: String::new(),
             published_url: None,
             generation: 0,
+            publish_started: None,
             show_options: false,
         }
     }
@@ -140,6 +144,23 @@ pub(crate) fn draft_source(
         "Set your niche once in Settings → WHAT YOU WRITE ABOUT, and Draft works from anywhere."
             .to_string(),
     )
+}
+
+/// What the status line says while a publish runs. OpenCLI drives Chrome and
+/// can honestly take up to three minutes; a frozen "Publishing…" reads as
+/// broken, so the line escalates with elapsed time and what to check.
+pub(crate) fn publish_status_line(elapsed_secs: u64) -> String {
+    if elapsed_secs < 20 {
+        format!("Publishing to X… {elapsed_secs}s")
+    } else if elapsed_secs < 75 {
+        format!(
+            "Publishing to X… {elapsed_secs}s. This usually takes 20-60 seconds — OpenCLI is driving Chrome."
+        )
+    } else {
+        format!(
+            "Still publishing… {elapsed_secs}s. If your desk Chrome window shows a login or permission prompt, finish it there. X publishing gives up at 3 minutes and reports why."
+        )
+    }
 }
 
 impl TrendsDesk {
@@ -520,6 +541,7 @@ impl TrendsDesk {
         self.studio.confirm_publish = false;
         self.studio.publishing = true;
         self.studio.published_url = None;
+        self.studio.publish_started = Some(std::time::Instant::now());
         self.studio.status = "Publishing to X via OpenCLI…".into();
         let parts = if is_thread {
             split_thread_parts(&body)
@@ -527,6 +549,15 @@ impl TrendsDesk {
             vec![body]
         };
         let media = self.studio.media.clone();
+        termy_x::trends_desk::append_desk_log(
+            &self.data_root,
+            &format!(
+                "publish: start parts={} media={} chars={}",
+                parts.len(),
+                media.len(),
+                parts.iter().map(|part| part.len()).sum::<usize>(),
+            ),
+        );
         let bin = self.config.opencli_bin.clone();
         let published_text = parts.join("\n---\n");
         cx.spawn(async move |this, cx| {
@@ -538,6 +569,12 @@ impl TrendsDesk {
                 .await;
             let _ = this.update(cx, |desk, cx| {
                 desk.studio.publishing = false;
+                let elapsed = desk
+                    .studio
+                    .publish_started
+                    .take()
+                    .map(|started| started.elapsed().as_secs())
+                    .unwrap_or(0);
                 match result {
                     Ok(receipt) => {
                         let url = termy_x::trends_desk::reply_link(&receipt);
@@ -572,10 +609,18 @@ impl TrendsDesk {
                         desk.studio.status =
                             "Published to X ✓ — your post is saved in Done. The box is clear for your next one.".into();
                         desk.action_note = "Published to X ✓".into();
+                        termy_x::trends_desk::append_desk_log(
+                            &desk.data_root,
+                            &format!("publish: ok after {elapsed}s"),
+                        );
                     }
                     Err(error) => {
-                        desk.studio.status = format!("Publish failed: {error}");
+                        desk.studio.status = format!("Publish failed after {elapsed}s: {error}");
                         desk.action_note = desk.studio.status.clone();
+                        termy_x::trends_desk::append_desk_log(
+                            &desk.data_root,
+                            &format!("publish: failed after {elapsed}s"),
+                        );
                     }
                 }
                 cx.notify();
@@ -1057,15 +1102,27 @@ impl TrendsDesk {
                         "Type your post below, or press Draft and it writes for you — straight away, no setup needed.",
                     ),
             )
-            .children((!s.status.is_empty()).then(|| {
+            .children((!s.status.is_empty() || s.publishing).then(|| {
+                // While a publish runs the status line is live: seconds tick
+                // up and the message escalates, so a 60-second send never
+                // looks frozen.
+                let text = if s.publishing {
+                    publish_status_line(
+                        s.publish_started
+                            .map(|started| started.elapsed().as_secs())
+                            .unwrap_or(0),
+                    )
+                } else {
+                    s.status.clone()
+                };
                 div()
                     .p(px(8.0))
                     .rounded(px(8.0))
                     .bg(rgb(BG_ACTIVE))
                     .text_size(px(13.0))
-                    .text_color(rgb(AC_GOLD))
+                    .text_color(rgb(if s.publishing { AC_CYAN } else { AC_GOLD }))
                     .whitespace_normal()
-                    .child(s.status.clone())
+                    .child(text)
             }))
             .children(s.published_url.as_ref().map(|url| {
                 let open_url = url.clone();
@@ -1469,6 +1526,23 @@ mod tests {
             empty
                 .unwrap_err()
                 .contains("Settings → WHAT YOU WRITE ABOUT")
+        );
+    }
+
+    /// A send that takes a minute must never look frozen: the line ticks
+    /// with real seconds, then explains what to check.
+    #[test]
+    fn publish_status_ticks_and_escalates() {
+        let early = publish_status_line(3);
+        assert!(early.contains("3s"), "{early}");
+        assert!(!early.contains("usually"), "no lecture in the first seconds");
+        let middle = publish_status_line(40);
+        assert!(middle.contains("40s") && middle.contains("20-60 seconds"), "{middle}");
+        let late = publish_status_line(90);
+        assert!(late.contains("90s"), "{late}");
+        assert!(
+            late.contains("Chrome") && late.contains("3 minutes"),
+            "the long wait names the thing to check: {late}"
         );
     }
 }

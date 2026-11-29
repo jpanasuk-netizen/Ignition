@@ -479,7 +479,9 @@ impl TrendsDesk {
                     .await;
                 let _ = this.update(cx, |desk, cx| {
                     let editor_active = desk.field.is_some()
-                        || desk.popout.as_ref().is_some_and(|pop| pop.open);
+                        || desk.popout.as_ref().is_some_and(|pop| pop.open)
+                        // A running publish needs its ticking status line.
+                        || desk.studio.publishing;
                     if editor_active {
                         desk.caret_blink_on = !desk.caret_blink_on;
                         cx.notify();
