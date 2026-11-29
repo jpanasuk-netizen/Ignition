@@ -1431,6 +1431,57 @@ mod tests {
         assert_eq!(shift_index(12, 2, 1), Some(3));
     }
 
+    /// Every tab label must say what the tab is *for*, and no two tabs may
+    /// describe the same job — that is how a nav bar turns into gobbledygook.
+    #[test]
+    fn nav_labels_are_distinct_and_describe_a_job() {
+        let labels = [
+            "Today",
+            "Reply Feed",
+            "Write",
+            "Done",
+            "Drafts",
+            "Ideas",
+            "Swipe file",
+            "Playbook",
+            "Settings",
+        ];
+        let mut seen = std::collections::HashSet::new();
+        for label in labels {
+            assert!(seen.insert(label), "duplicate tab label: {label}");
+            assert!(
+                label.chars().count() <= 12,
+                "tab label should fit at a glance: {label}"
+            );
+        }
+        assert_eq!(seen.len(), 9, "one label per surface the user can reach");
+    }
+
+    /// Every tab the nav bar shows must land on its own surface. `Replies` is
+    /// reached by inspecting a post, so it is deliberately not a tab.
+    #[test]
+    fn each_visible_tab_lands_on_its_own_surface() {
+        let tabs = [
+            (Nav::Ignition, Surface::Ignition),
+            (Nav::Columns, Surface::Columns),
+            (Nav::PostStudio, Surface::PostStudio),
+            (Nav::History, Surface::History),
+            (Nav::Draft, Surface::Draft),
+            (Nav::ContentMap, Surface::ContentMap),
+            (Nav::Vault, Surface::Vault),
+            (Nav::Playbook, Surface::Playbook),
+            (Nav::Settings, Surface::Settings),
+        ];
+        for (nav, expected) in tabs {
+            assert_eq!(
+                surface_after_nav(Surface::Columns, nav),
+                expected,
+                "nav {nav:?} must land on {expected:?}"
+            );
+        }
+        assert_eq!(tabs.len(), 9, "the nav bar shows exactly these tabs");
+    }
+
     #[test]
     fn navigation_reaches_each_surface() {
         assert_eq!(

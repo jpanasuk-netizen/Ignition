@@ -272,7 +272,7 @@ impl TrendsDesk {
             .py(px(8.0))
             .child(nav_button(
                 "desk-nav-ignition",
-                "Ignition",
+                "Today",
                 current == Surface::Ignition,
                 cx,
                 Nav::Ignition,
@@ -286,24 +286,17 @@ impl TrendsDesk {
             ))
             .child(nav_button(
                 "desk-nav-studio",
-                "Create Post",
+                "Write",
                 current == Surface::PostStudio,
                 cx,
                 Nav::PostStudio,
             ))
             .child(nav_button(
                 "desk-nav-history",
-                "History",
+                "Done",
                 current == Surface::History,
                 cx,
                 Nav::History,
-            ))
-            .child(nav_button(
-                "desk-nav-replies",
-                "Replies",
-                current == Surface::Replies,
-                cx,
-                Nav::Replies,
             ))
             .child(nav_button(
                 "desk-nav-draft",
@@ -314,14 +307,14 @@ impl TrendsDesk {
             ))
             .child(nav_button(
                 "desk-nav-map",
-                "Content Map",
+                "Ideas",
                 current == Surface::ContentMap,
                 cx,
                 Nav::ContentMap,
             ))
             .child(nav_button(
                 "desk-nav-vault",
-                format!("Viral Vault ({})", self.dk.vault.entries.len()),
+                format!("Swipe file ({})", self.dk.vault.entries.len()),
                 current == Surface::Vault,
                 cx,
                 Nav::Vault,
@@ -407,7 +400,7 @@ impl TrendsDesk {
         ));
         if self.history.is_empty() {
             return list
-                .child("No saved reports yet. A failed run does not write one.")
+                .child("Nothing here yet. Posts you reply to land here once you send.")
                 .into_any_element();
         }
         // The same cards as the Reply Feed, sourced from the saved reports,
@@ -444,34 +437,77 @@ impl TrendsDesk {
         list.into_any_element()
     }
 
-    pub(crate) fn replies_view(&self, _cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(crate) fn replies_view(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let mut list = div()
             .flex()
             .flex_col()
             .gap(px(8.0))
             .child(self.reply_note.clone());
+        if self.replies.is_empty() {
+            return list
+                .child(div().text_size(px(12.0)).text_color(rgb(TX_MUTED)).child(
+                    "Search for a post to see its thread, or open a card from the Reply Feed.",
+                ))
+                .into_any_element();
+        }
         for post in &self.replies {
-            let mut card = div()
-                .p(px(10.0))
+            let open_url = post.url.clone();
+            let thread = div()
+                .p(px(12.0))
                 .rounded(px(10.0))
                 .bg(rgb(BG_CARD))
+                .border_1()
+                .border_color(rgb(BD_FOCUS))
                 .flex()
                 .flex_col()
-                .gap(px(4.0))
-                .child(format!(
-                    "{} · {}",
-                    post.author,
-                    post.created_at.clone().unwrap_or_default()
-                ))
-                .child(post.text.clone())
-                .child(post.url.clone());
-            for reply in &post.replies {
-                card = card.child(format!(
-                    "reply {} · {} · {}",
-                    reply.author, reply.url, reply.text
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(TX_PRIMARY))
+                        .child(if post.author.is_empty() {
+                            "unknown".to_string()
+                        } else {
+                            format!("@{}", post.author)
+                        }),
+                )
+                .child(
+                    div()
+                        .text_size(px(14.0))
+                        .line_height(px(20.0))
+                        .whitespace_normal()
+                        .text_color(rgb(TX_PRIMARY))
+                        .child(post.text.clone()),
+                )
+                .children((!post.replies.is_empty()).then(|| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.0))
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(rgb(TX_MUTED))
+                                .child(format!("{} replies", post.replies.len())),
+                        )
+                        .children(post.replies.iter().map(|reply| {
+                            div()
+                                .text_size(px(12.0))
+                                .whitespace_normal()
+                                .text_color(rgb(TX_SECONDARY))
+                                .child(format!("@{} · {}", reply.author, reply.text))
+                        }))
+                }))
+                .child(button(
+                    "desk-replies-open",
+                    "Open on X",
+                    false,
+                    cx.listener(move |this, _, _, cx| {
+                        this.open_status_link(&open_url, cx);
+                    }),
                 ));
-            }
-            list = list.child(card);
+            list = list.child(thread);
         }
         list.into_any_element()
     }
@@ -703,17 +739,9 @@ impl TrendsDesk {
         div()
             .flex()
             .flex_col()
-            .gap(px(8.0))
-            .child(
-                div()
-                    .mt(px(10.0))
-                    .mb(px(4.0))
-                    .text_size(px(14.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Model"),
-            )
-            .child(self.provider_dropdown(cx))
-            .child(self.field_chip("desk-focus", "Focus", &self.focus_text, Field::Focus, cx))
+            .gap(px(6.0))
+            // ── who you are ───────────────────────────────────────────────
+            .child(section_title("YOUR ACCOUNT"))
             .child(
                 div()
                     .flex()
@@ -728,72 +756,52 @@ impl TrendsDesk {
                     ))
                     .child(button(
                         "desk-sync-handle",
-                        "Sync @handle",
+                        "Read it from X",
                         false,
                         cx.listener(|this, _, _, cx| this.sync_handle_from_opencli(cx)),
                     )),
             )
-            .child(self.field_chip(
-                "desk-daily-at",
-                "Daily at (America/Chicago)",
-                &self.settings.daily_at,
-                Field::DailyAt,
-                cx,
+            .child(section_hint(
+                "Your handle is how replies are attributed. It is read from the signed-in desk profile.",
             ))
-            .child(self.field_chip(
-                "desk-topic-name",
-                "New column",
-                &self.topic_name,
-                Field::TopicName,
-                cx,
+            // ── writing ───────────────────────────────────────────────────
+            .child(section_title("WHAT YOU WRITE ABOUT"))
+            .child(self.field_chip("desk-focus", "Niche", &self.focus_text, Field::Focus, cx))
+            .child(button(
+                "desk-save-settings",
+                "Save niche",
+                false,
+                cx.listener(|this, _, _, cx| this.save_settings(cx)),
             ))
-            .child(self.field_chip(
-                "desk-topic-desc",
-                "Column description",
-                &self.topic_desc,
-                Field::TopicDesc,
-                cx,
+            .child(section_hint(
+                "The niche steers every draft and search. One or two words works best.",
             ))
+            // ── model ─────────────────────────────────────────────────────
+            .child(section_title("MODEL"))
+            .child(self.provider_dropdown(cx))
+            .child(section_hint(
+                "Runs through the CLI already installed on this machine. cmcd is Command Code and is the default.",
+            ))
+            // ── cadence ───────────────────────────────────────────────────
+            .child(section_title("WHEN IT RUNS"))
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap(px(8.0))
-                    .child(button(
-                        "desk-save-settings",
-                        "Save focus",
-                        false,
-                        cx.listener(|this, _, _, cx| this.save_settings(cx)),
-                    ))
-                    .child(button(
-                        "desk-add-topic",
-                        "Add column",
-                        false,
-                        cx.listener(|this, _, _, cx| this.add_topic(cx)),
-                    ))
-                    .child(button(
-                        "desk-topic-earlier",
-                        "Earlier",
-                        false,
-                        cx.listener(|this, _, _, cx| this.shift_subject(-1, cx)),
-                    ))
-                    .child(button(
-                        "desk-topic-later",
-                        "Later",
-                        false,
-                        cx.listener(|this, _, _, cx| this.shift_subject(1, cx)),
-                    ))
-                    .child(button(
-                        "desk-topic-remove",
-                        "Remove column",
-                        false,
-                        cx.listener(|this, _, _, cx| this.remove_subject(cx)),
+                    .child(self.field_chip(
+                        "desk-daily-at",
+                        "Daily at (America/Chicago)",
+                        &self.settings.daily_at,
+                        Field::DailyAt,
+                        cx,
                     ))
                     .child(button(
                         "desk-toggle-daily",
                         if self.settings.daily {
-                            "Daily on"
+                            "Daily reminder on"
                         } else {
-                            "Daily off"
+                            "Daily reminder off"
                         },
                         self.settings.daily,
                         cx.listener(|this, _, _, cx| {
@@ -818,7 +826,7 @@ impl TrendsDesk {
                     ))
                     .child(button(
                         "desk-refresh-mins",
-                        format!("Every {}m", self.pack.refresh_minutes),
+                        format!("Re-fetch every {}m", self.pack.refresh_minutes),
                         false,
                         cx.listener(|this, _, _, cx| {
                             let next = match this.pack.refresh_minutes {
@@ -832,11 +840,69 @@ impl TrendsDesk {
                             this.settings.every_minutes = next;
                             this.save_pack_file();
                             let _ = this.store.save_settings(&this.settings);
-                            this.action_note = format!("Auto-refresh interval set to every {next} minutes.");
+                            this.action_note =
+                                format!("Auto-refresh interval set to every {next} minutes.");
                             cx.notify();
                         }),
                     )),
             )
+            // ── columns ───────────────────────────────────────────────────
+            .child(section_title("YOUR COLUMNS"))
+            .child(button(
+                "desk-nav-columns-link",
+                "Open the Reply Feed",
+                false,
+                cx.listener(|this, _, _, cx| this.nav(Nav::Columns, cx)),
+            ))
+            .child(self.field_chip(
+                "desk-topic-name",
+                "New column name",
+                &self.topic_name,
+                Field::TopicName,
+                cx,
+            ))
+            .child(self.field_chip(
+                "desk-topic-desc",
+                "What belongs in it",
+                &self.topic_desc,
+                Field::TopicDesc,
+                cx,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.0))
+                    .child(button(
+                        "desk-add-topic",
+                        "Add column",
+                        false,
+                        cx.listener(|this, _, _, cx| this.add_topic(cx)),
+                    ))
+                    .child(button(
+                        "desk-topic-earlier",
+                        "Previous column",
+                        false,
+                        cx.listener(|this, _, _, cx| this.shift_subject(-1, cx)),
+                    ))
+                    .child(button(
+                        "desk-topic-later",
+                        "Next column",
+                        false,
+                        cx.listener(|this, _, _, cx| this.shift_subject(1, cx)),
+                    ))
+                    .child(button(
+                        "desk-topic-remove",
+                        "Remove this column",
+                        false,
+                        cx.listener(|this, _, _, cx| this.remove_subject(cx)),
+                    )),
+            )
+            .child(section_hint(
+                "A column is a saved search. Add one per topic you want to reply in.",
+            ))
+            // ── connection ────────────────────────────────────────────────
+            .child(section_title("CONNECTION"))
             .child(self.session.detail.clone())
             .into_any_element()
     }
@@ -1075,6 +1141,29 @@ fn hermes_key_label(key: &str, editing: bool) -> String {
     } else {
         "saved".into()
     }
+}
+
+/// A section heading on the settings page, so each control sits under a
+/// stated purpose instead of a flat wall of chips.
+fn section_title(text: &str) -> gpui_kit::AnyElement {
+    div()
+        .mt(px(12.0))
+        .text_size(px(12.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(TX_SECONDARY))
+        .child(text.to_string())
+        .into_any_element()
+}
+
+/// One sentence explaining what the section is for. A control the user has to
+/// guess at is a control that may as well not be there.
+fn section_hint(text: &str) -> gpui_kit::AnyElement {
+    div()
+        .text_size(px(11.0))
+        .text_color(rgb(TX_MUTED))
+        .whitespace_normal()
+        .child(text.to_string())
+        .into_any_element()
 }
 
 fn nav_button(

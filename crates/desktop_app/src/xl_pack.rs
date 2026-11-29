@@ -560,7 +560,18 @@ impl TrendsDesk {
             return self.wrap_scroll_page(termy_x::trends_desk::PANE_BOARD, page, cx);
         }
         let Some(column) = self.columns.get(index) else {
-            return div().child("No subjects yet.").into_any_element();
+            return div()
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .child("No columns yet. A column is one saved search, for example AI or Law.")
+                .child(button(
+                    "desk-no-columns-settings",
+                    "Add a column in Settings",
+                    true,
+                    cx.listener(|this, _, _, cx| this.nav(termy_x::trends_desk::Nav::Settings, cx)),
+                ))
+                .into_any_element();
         };
         let subject_key = format!("subject:{}", column.topic.id);
         let subject_selected = self.selected.as_deref() == Some(subject_key.as_str());

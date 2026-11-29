@@ -533,6 +533,40 @@ impl TrendsDesk {
         .detach();
     }
 
+    /// How many replies are waiting in the current Reply Feed column. Used by
+    /// the Ignition panel, which should say a real number, not a guess.
+    pub(crate) fn column_fresh_count(&self) -> usize {
+        let Some(column) = self
+            .columns
+            .iter()
+            .find(|column| column.topic.id == self.settings.subject_id)
+            .or_else(|| self.columns.first())
+        else {
+            return 0;
+        };
+        self.visible_posts(column).len()
+    }
+
+    /// File the Ignition idea into Post Studio so the user's one click lands
+    /// them in the editor with the idea already loaded.
+    pub(crate) fn use_ignition_idea(&mut self, cx: &mut Context<Self>) {
+        let Some(idea) = self.ignition.as_ref().and_then(|brief| brief.idea.clone()) else {
+            self.action_note = "No idea to load yet. Open the Content Map.".into();
+            cx.notify();
+            return;
+        };
+        self.studio.idea = idea.title.clone();
+        if self.studio.notes.trim().is_empty() {
+            self.studio.notes = idea.text.clone();
+        }
+        self.studio.editor = termy_x::draft_edit::ReplyEditor::new("");
+        self.studio.variants.clear();
+        self.studio.active_variant = 0;
+        self.studio.status = "Idea loaded. Press Draft 3 Angles to write it.".into();
+        self.action_note = "Sent the Ignition idea to Create Post.".into();
+        self.nav(Nav::PostStudio, cx);
+    }
+
     fn spawn_follow(&mut self, cx: &mut Context<Self>) {
         chrome::follow_loop(cx);
     }
@@ -1256,7 +1290,7 @@ impl TrendsDesk {
         let _ = self.edit_active_field_key(field, key, event, cx);
     }
 
-    fn nav(&mut self, nav: Nav, cx: &mut Context<Self>) {
+    pub(crate) fn nav(&mut self, nav: Nav, cx: &mut Context<Self>) {
         if self.popout.as_ref().is_some_and(|pop| pop.open) {
             self.close_popout();
         }
