@@ -559,12 +559,19 @@ impl TrendsDesk {
                                 termy_x::time::unix_now(),
                             );
                         }
+                        // The send leaves the composer: a full box reads as
+                        // "not sent". The text is safe in Done, with its link
+                        // right below in the Live row.
+                        desk.studio.editor = termy_x::draft_edit::ReplyEditor::new("");
+                        desk.studio.variants.clear();
+                        desk.studio.active_variant = 0;
+                        desk.studio.media.clear();
+                        desk.studio.quote_url.clear();
+                        desk.studio.confirm_publish = false;
                         desk.refresh_ignition(cx);
-                        desk.studio.status = match url {
-                            Some(link) => format!("Posted ✓ {link}"),
-                            None => "Posted ✓".into(),
-                        };
-                        desk.action_note = desk.studio.status.clone();
+                        desk.studio.status =
+                            "Published to X ✓ — your post is saved in Done. The box is clear for your next one.".into();
+                        desk.action_note = "Published to X ✓".into();
                     }
                     Err(error) => {
                         desk.studio.status = format!("Publish failed: {error}");

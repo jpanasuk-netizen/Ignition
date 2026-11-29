@@ -398,7 +398,66 @@ impl TrendsDesk {
                 .map(|report| report.markdown.clone())
                 .collect::<Vec<_>>(),
         );
-        let mut list = div().flex().flex_col().gap(px(10.0)).child(button(
+        let mut list = div().flex().flex_col().gap(px(10.0));
+        // Everything you actually sent from Write or the cards, newest first.
+        // A composer that empties on send needs a place that says "it landed".
+        let published = termy_x::trends_desk::mc_schema::published_since(&self.data_root, 0);
+        if !published.is_empty() {
+            let mut rows = div().flex().flex_col().gap(px(8.0));
+            for (card_id, url, text, _) in published.iter().take(30) {
+                let open_url = url.clone();
+                let copy_text = text.clone();
+                rows = rows.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.0))
+                        .p(px(12.0))
+                        .rounded(px(10.0))
+                        .bg(rgb(BG_CARD))
+                        .border_1()
+                        .border_color(rgb(BD_FOCUS))
+                        .child(
+                            div()
+                                .text_size(px(14.0))
+                                .line_height(px(20.0))
+                                .whitespace_normal()
+                                .text_color(rgb(TX_PRIMARY))
+                                .child(text.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(8.0))
+                                .items_center()
+                                .child(button(
+                                    SharedString::from(format!("desk-done-open-{card_id}")),
+                                    "Open on X",
+                                    false,
+                                    cx.listener(move |_, _, _, _| {
+                                        let _ = webbrowser::open(&open_url);
+                                    }),
+                                ))
+                                .child(button(
+                                    SharedString::from(format!("desk-done-copy-{card_id}")),
+                                    "Copy text",
+                                    false,
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.copy_text(&copy_text, cx);
+                                        this.action_note =
+                                            termy_x::trends_desk::copied_mark().into();
+                                        cx.notify();
+                                    }),
+                                )),
+                        ),
+                );
+            }
+            list = list
+                .child(section_title("PUBLISHED TO X"))
+                .child(rows);
+        }
+        list = list.child(button(
             "desk-history-copy-all",
             "Copy all",
             false,
@@ -410,7 +469,11 @@ impl TrendsDesk {
         ));
         if self.history.is_empty() {
             return list
-                .child("Nothing here yet. Posts you reply to land here once you send.")
+                .child(if published.is_empty() {
+                    "Nothing here yet. Everything you publish or reply to lands here once you send it.".to_string()
+                } else {
+                    "Replies you sent from the Reply Feed land here as cards.".to_string()
+                })
                 .into_any_element();
         }
         // The same cards as the Reply Feed, sourced from the saved reports,
