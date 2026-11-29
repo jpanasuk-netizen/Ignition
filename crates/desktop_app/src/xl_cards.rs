@@ -1,4 +1,4 @@
-//! Gold take cards for a Termy XL subject page.
+//! Gold take cards for a Ignition subject page.
 
 use gpui_kit::{
     AppContext, BoxShadow, Context, InteractiveElement, IntoElement, MouseButton, ParentElement,

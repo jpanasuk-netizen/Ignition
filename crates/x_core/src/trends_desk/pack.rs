@@ -1,4 +1,4 @@
-//! Termy XL extras: heat, tone, variants, filters, hit list, receipts, keys.
+//! Ignition extras: heat, tone, variants, filters, hit list, receipts, keys.
 //!
 //! Nothing here posts. A key never maps to send. Treg failures stay errors.
 

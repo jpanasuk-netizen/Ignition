@@ -1,9 +1,9 @@
-//! Ben Chan's "Complete Guide To Building A Personal Brand On Twitter",
+﻿//! Ben Chan's "Complete Guide To Building A Personal Brand On Twitter",
 //! transcribed from https://x.com/ItsMeBenChan/status/2125982159043473712
 //!
 //! Nine steps, each with six actions and one action step. The desk shows them
 //! as a checklist and remembers which actions you have done. Saved in the
-//! Termy XL data folder only. Nothing here posts.
+//! Ignition data folder only. Nothing here posts.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -215,7 +215,7 @@ pub fn save_playbook(data_root: &Path, progress: &PlaybookProgress) -> Result<()
 
 pub fn playbook_status_line(progress: &PlaybookProgress) -> String {
     format!(
-        "{} of {} actions done · {}%",
+        "{} of {} actions done Â· {}%",
         progress.total_done(),
         PlaybookProgress::total_actions(),
         progress.percent()

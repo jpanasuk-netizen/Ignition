@@ -1,4 +1,4 @@
-#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+﻿#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod app_actions;
 mod app_icon;
@@ -473,7 +473,7 @@ pub(crate) fn open_terminal_window_with_placement(
         move |window, cx| {
             #[cfg(target_os = "linux")]
             {
-                window.set_window_title("Termy XL");
+                window.set_window_title("Termy");
             }
             // Before the view exists, so its DWM theming finds the handle.
             #[cfg(target_os = "windows")]

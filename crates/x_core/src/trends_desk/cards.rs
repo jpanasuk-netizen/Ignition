@@ -10,7 +10,7 @@ use crate::reply_guy::{self, Secret};
 
 use super::domain::SourcePost;
 
-/// Windows Termy opens at 1280×820. Termy XL sits beside it at twice the width
+/// Windows Termy opens at 1280×820. Ignition sits beside it at twice the width
 /// and the same height. The window stays resizable.
 pub const COMPANION_WIDTH: f32 = 2560.0;
 pub const COMPANION_HEIGHT: f32 = 820.0;

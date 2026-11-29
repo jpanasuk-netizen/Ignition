@@ -1,4 +1,4 @@
-//! Termy XL files. The store root is the Termy XL data directory, never
+//! Ignition files. The store root is the Ignition data directory, never
 //! the Termy X config directory (`%APPDATA%\termy` or `~/.config/termy`).
 //!
 //! Reports are written only for a fresh OpenCLI run. History is never deleted
@@ -12,22 +12,77 @@ use super::domain::{
 };
 
 pub const DIR_NAME: &str = "trends-desk";
-pub const DATA_DIR_ENV: &str = "TERMY_XL_DATA_DIR";
-pub const DATA_FOLDER: &str = "Termy XL";
+pub const DATA_DIR_ENV: &str = "IGNITION_DATA_DIR";
+/// Legacy env var, still honoured so an existing launcher keeps working.
+pub const LEGACY_DATA_DIR_ENV: &str = "TERMY_XL_DATA_DIR";
+pub const DATA_FOLDER: &str = "Ignition";
+/// The folder this app used before the rename. Copied forward once on first
+/// launch, so a rename never orphans the desk database, the pack, the drafts
+/// or the reports.
+pub const LEGACY_DATA_FOLDER: &str = "Termy XL";
 
-/// Termy XL settings root. `TERMY_XL_DATA_DIR` wins. Otherwise this is
-/// `%APPDATA%\Termy XL` on Windows, not `%APPDATA%\termy`.
-pub fn termy_xl_data_root() -> PathBuf {
-    if let Some(overridden) = std::env::var(DATA_DIR_ENV)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-    {
-        return PathBuf::from(overridden);
+fn env_root(names: &[&str]) -> Option<PathBuf> {
+    for name in names {
+        if let Some(value) = std::env::var(name)
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+        {
+            return Some(PathBuf::from(value));
+        }
     }
-    dirs::config_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(DATA_FOLDER)
+    None
+}
+
+/// Ignition settings root. `IGNITION_DATA_DIR` wins, then the legacy
+/// `TERMY_XL_DATA_DIR`. Otherwise `%APPDATA%\Ignition` on Windows.
+pub fn termy_xl_data_root() -> PathBuf {
+    if let Some(overridden) = env_root(&[DATA_DIR_ENV, LEGACY_DATA_DIR_ENV]) {
+        return overridden;
+    }
+    let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
+    let root = base.join(DATA_FOLDER);
+    migrate_legacy_root(&base, &root);
+    root
+}
+
+/// Copy a previous `Termy XL` data folder into `Ignition` the first time it
+/// runs. Never overwrites, never deletes the old folder, and never fails a
+/// launch: a missing or unreadable legacy folder simply means a fresh start.
+pub fn migrate_legacy_root(base: &Path, root: &Path) -> bool {
+    let legacy = base.join(LEGACY_DATA_FOLDER);
+    if legacy == *root || !legacy.is_dir() {
+        return false;
+    }
+    // Only migrate into an empty/new root, so a real Ignition folder is never
+    // clobbered by stale Termy XL data.
+    if root.join("desk.db").exists() || root.join("pack.json").exists() {
+        return false;
+    }
+    if fs::create_dir_all(root).is_err() {
+        return false;
+    }
+    let mut copied = 0usize;
+    let Ok(entries) = fs::read_dir(&legacy) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let from = entry.path();
+        if !from.is_file() {
+            continue;
+        }
+        let Some(name) = from.file_name() else {
+            continue;
+        };
+        let to = root.join(name);
+        if to.exists() {
+            continue;
+        }
+        if fs::copy(&from, &to).is_ok() {
+            copied += 1;
+        }
+    }
+    copied > 0
 }
 
 pub fn drafts_file(data_root: &Path) -> PathBuf {
@@ -52,11 +107,11 @@ impl DeskStore {
         }
     }
 
-    /// Open a store under a Termy XL data root. Refuses the Termy X config tree.
+    /// Open a store under a Ignition data root. Refuses the Termy X config tree.
     pub fn open_isolated(data_root: &Path) -> Result<Self, String> {
         if within_termy_x_config(data_root) || within_termy_x_config(&data_root.join(DIR_NAME)) {
             return Err(
-                "Refusing to write Termy XL data inside the Termy X config directory. Set TERMY_XL_DATA_DIR to a separate folder."
+                "Refusing to write Ignition data inside the Termy X config directory. Set TERMY_XL_DATA_DIR to a separate folder."
                     .into(),
             );
         }
@@ -201,6 +256,37 @@ mod tests {
         }))
         .unwrap();
         outcome_from_posts(&Topic::law(), "AI", vec![post])
+    }
+
+    #[test]
+    fn legacy_folder_is_copied_forward_once_and_never_clobbered() {
+        let base = tempfile::tempdir().unwrap();
+        let legacy = base.path().join(LEGACY_DATA_FOLDER);
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("desk.db"), b"the real database").unwrap();
+        std::fs::write(legacy.join("pack.json"), b"{\"receipts\":[]}").unwrap();
+        let root = base.path().join("Ignition");
+
+        assert!(migrate_legacy_root(base.path(), &root), "first run migrates");
+        assert_eq!(
+            std::fs::read(root.join("desk.db")).unwrap(),
+            b"the real database",
+            "the desk database comes along"
+        );
+        assert!(root.join("pack.json").exists());
+        assert!(!migrate_legacy_root(base.path(), &root), "second run is a no-op");
+
+        std::fs::write(root.join("desk.db"), b"newer data").unwrap();
+        assert!(!migrate_legacy_root(base.path(), &root));
+        assert_eq!(std::fs::read(root.join("desk.db")).unwrap(), b"newer data");
+    }
+
+    #[test]
+    fn migration_without_a_legacy_folder_is_a_quiet_no_op() {
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path().join("Ignition");
+        assert!(!migrate_legacy_root(base.path(), &root));
+        assert!(!root.exists(), "a fresh install creates nothing up front");
     }
 
     #[test]

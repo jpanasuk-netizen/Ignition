@@ -1,4 +1,4 @@
-//! Wrapped, editable text inside the Termy XL pink reply box.
+//! Wrapped, editable text inside the Ignition pink reply box.
 //!
 //! The take is shaped once per hard line to measure each grapheme, then
 //! soft-wrapped to the box width (`wrap_by_width`). Every visual row is

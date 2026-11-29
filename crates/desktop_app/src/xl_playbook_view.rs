@@ -1,5 +1,5 @@
-//! The Playbook tab: Ben Chan's 9-step guide to building a personal brand on
-//! X, shown as a checklist. Progress saves to the Termy XL data folder.
+﻿//! The Playbook tab: Ben Chan's 9-step guide to building a personal brand on
+//! X, shown as a checklist. Progress saves to the Ignition data folder.
 
 use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, Styled,
@@ -58,9 +58,9 @@ impl TrendsDesk {
                                         .text_color(rgb(if complete { AC_OK } else { AC_CYAN }))
                                         .child(format!(
                                             "{} {} {}. {}",
-                                            if complete { "✓" } else { "○" },
+                                            if complete { "âœ“" } else { "â—‹" },
                                             step.index,
-                                            if open { "▾" } else { "▸" },
+                                            if open { "â–¾" } else { "â–¸" },
                                             step.title
                                         )),
                                 )
@@ -99,7 +99,7 @@ impl TrendsDesk {
                                 div()
                                     .text_size(px(13.0))
                                     .text_color(rgb(if checked { AC_OK } else { TX_SECONDARY }))
-                                    .child(if checked { "☑" } else { "☐" }),
+                                    .child(if checked { "â˜‘" } else { "â˜" }),
                             )
                             .child(
                                 div()
@@ -123,7 +123,7 @@ impl TrendsDesk {
                 );
                 card = card.child(button(
                     SharedString::from(format!("desk-playbook-studio-{step_id}")),
-                    "Write post from this step →",
+                    "Write post from this step â†’",
                     false,
                     cx.listener(move |this, _, _, cx| {
                         this.open_studio_from_playbook(step_id, step_title, step_summary, cx);
@@ -137,9 +137,9 @@ impl TrendsDesk {
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(heading("Playbook · Build a personal brand from zero"))
+            .child(heading("Playbook Â· Build a personal brand from zero"))
             .child(muted(
-                "Ben Chan's 9 steps. Open a step and tick the actions you've done. Saved in the Termy XL data folder only.",
+                "Ben Chan's 9 steps. Open a step and tick the actions you've done. Saved in the Ignition data folder only.",
             ))
             .child(muted(playbook_status_line(progress)))
             .child(

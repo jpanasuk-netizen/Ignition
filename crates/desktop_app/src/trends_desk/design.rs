@@ -1,4 +1,4 @@
-//! Design tokens for Termy XL — one source of truth for colors, spacing,
+//! Design tokens for Ignition — one source of truth for colors, spacing,
 //! typography, and animation timing. Imported by chrome.rs and mod.rs.
 
 // ─── Color Palette ─────────────────────────────────────────────────────────

@@ -1,4 +1,4 @@
-//! Termy XL agent launcher.
+//! Ignition agent launcher.
 //!
 //! Grok, Hermes, Agy, and Muse draft replies. Hermes on Windows talks to the
 //! local gateway. Nothing in this module posts.
@@ -16,7 +16,7 @@ pub const VYCE_LABEL: &str = "Vyce · glm-5.3-flash";
 pub const HERMES_VYCE_LABEL: &str = "Hermes · Vyce glm-5.3-flash";
 pub const VYCE_DIRECT_BASE: &str = "https://vyceai.com/v1";
 
-/// Command line used when Termy XL's x.toml does not set one.
+/// Command line used when Ignition's x.toml does not set one.
 /// Hermes is the Windows-native CLI, not `wsl.exe`.
 pub fn default_command(agent: Agent) -> &'static str {
     match agent {
@@ -841,7 +841,7 @@ fn chat_or_provider_error(body: &str, secret: &str) -> Result<String, String> {
 pub fn plan_hermes_draft(auth: &HermesAuth, prompt: &str) -> Result<HttpRequest, String> {
     if auth.key.trim().is_empty() {
         return Err(
-            "Hermes key is missing. Save it in Termy XL settings or set API_SERVER_KEY in the Hermes .env."
+            "Hermes key is missing. Save it in Ignition settings or set API_SERVER_KEY in the Hermes .env."
                 .into(),
         );
     }

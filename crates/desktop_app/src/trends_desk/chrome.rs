@@ -1,4 +1,4 @@
-//! Header, navigation, and settings for the Termy XL window.
+//! Header, navigation, and settings for the Ignition window.
 
 use gpui_kit::{
     App, AppContext, Context, FontWeight, InteractiveElement, IntoElement, KeyDownEvent,
@@ -955,7 +955,7 @@ impl TrendsDesk {
         ) {
             Ok(()) => {
                 self.draft_note =
-                    "Saved the free model in Termy XL. The key stays in that file and is not logged."
+                    "Saved the free model in Ignition. The key stays in that file and is not logged."
                         .into();
             }
             Err(error) => self.draft_note = error,

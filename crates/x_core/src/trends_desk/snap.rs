@@ -1,4 +1,4 @@
-//! Where Termy XL sits relative to Termy X.
+//! Where Ignition sits relative to Termy X.
 //!
 //! The dock's left edge is Termy X's right edge. The workspace grows to the
 //! right from that edge. If Termy X is not found, XL uses the right half of
@@ -29,11 +29,15 @@ pub struct Snap {
     pub source: SnapSource,
 }
 
-/// True for the Termy X window. Termy XL's own title does not match.
+/// True for the Termy X window. Ignition's own title does not match, in either
+/// its current or its pre-rename name, so it never docks onto itself.
 pub fn is_termy_x_title(title: &str) -> bool {
     let title = title.trim();
     let lower = title.to_ascii_lowercase();
-    if lower.contains("termy xl") || lower.contains("trends_desk") {
+    if lower.contains("ignition")
+        || lower.contains("termy xl")
+        || lower.contains("trends_desk")
+    {
         return false;
     }
     lower == "termy"
@@ -173,13 +177,15 @@ pub struct SeenWindow {
 }
 
 /// Termy X is the process image first, the window title only as a fallback.
-/// `trends_desk.exe` is never the host.
+/// Our own process (`ignition.exe`, formerly `trends_desk.exe`) is never the
+/// host.
 pub fn pick_termy_host(windows: &[SeenWindow]) -> Option<SeenWindow> {
     windows
         .iter()
         .find(|window| {
             let image = window.image.to_ascii_lowercase();
             !image.contains("trends_desk")
+                && !image.contains("ignition")
                 && (super::is_termy_x_image(&window.image) || is_termy_x_title(&window.title))
         })
         .cloned()
@@ -351,8 +357,8 @@ mod tests {
         };
         let seen = [
             SeenWindow {
-                title: "Termy XL".into(),
-                image: r"C:\Users\j\AppData\Local\Termy XL\trends_desk.exe".into(),
+                title: "Ignition".into(),
+                image: r"C:\Users\j\AppData\Local\Ignition\trends_desk.exe".into(),
                 rect: WindowRect {
                     x: 0.0,
                     y: 0.0,
@@ -384,8 +390,8 @@ mod tests {
     fn title_match_skips_termy_xl() {
         assert!(is_termy_x_title("Termy"));
         assert!(is_termy_x_title("Termy "));
-        assert!(!is_termy_x_title("Termy XL"));
-        assert!(!is_termy_x_title("Termy XL — Trends"));
+        assert!(!is_termy_x_title("Ignition"));
+        assert!(!is_termy_x_title("Ignition — Trends"));
     }
 
     #[test]

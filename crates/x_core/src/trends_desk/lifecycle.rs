@@ -1,4 +1,4 @@
-//! Exit, refresh, scroll, hung HTTP, and quit rules for Termy XL.
+﻿//! Exit, refresh, scroll, hung HTTP, and quit rules for Ignition.
 //!
 //! These functions are what the window calls. Tests run them without a GPU.
 

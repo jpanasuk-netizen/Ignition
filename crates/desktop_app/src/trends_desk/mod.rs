@@ -294,7 +294,7 @@ impl TrendsDesk {
             free_halted: false,
             draft_text: String::new(),
             draft_reply_to: None,
-            draft_note: "Drafts stay in the Termy XL data folder. Copy to Termy X is a separate step and does not post.".into(),
+            draft_note: "Drafts stay in the Ignition data folder. Copy to Termy X is a separate step and does not post.".into(),
             replies: Vec::new(),
             reply_note: "Inspect replies reads a thread. It does not post.".into(),
             history,
@@ -805,7 +805,7 @@ impl TrendsDesk {
         self.draft_reply_to = prep.reply_to;
         self.draft_note = match (prep.saved_id, prep.save_error) {
             (Some(id), None) => format!(
-                "Saved draft {id} in the Termy XL data folder. It was not copied to Termy X and it was not posted."
+                "Saved draft {id} in the Ignition data folder. It was not copied to Termy X and it was not posted."
             ),
             (_, Some(error)) => format!("Draft kept in this window. Save failed: {error}"),
             (None, None) => "Draft kept in this window.".into(),
@@ -1302,7 +1302,7 @@ pub fn run_standalone() {
     set_standalone_app_id();
     let root = termy_xl_data_root();
     termy_x::trends_desk::install_panic_log(&root);
-    termy_x::trends_desk::append_desk_log(&root, "INFO startup: opening Termy XL");
+    termy_x::trends_desk::append_desk_log(&root, "INFO startup: opening Ignition");
     let Some(_instance) = crate::xl_instance::claim(&root) else {
         termy_x::trends_desk::append_desk_log(
             &root,
@@ -1335,14 +1335,15 @@ pub fn run_standalone() {
 }
 
 /// Taskbar identity for the standalone window only.
-/// The Termy process keeps `lassejlv.Termy`, so the two shortcuts stay separate.
+/// Ignition gets its own AppUserModelID so its taskbar button, icon and
+/// pinning stay separate from Termy. The shortcut must set the same value.
 #[cfg(target_os = "windows")]
 fn set_standalone_app_id() {
     use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
     if let Err(error) =
-        unsafe { SetCurrentProcessExplicitAppUserModelID(windows::core::w!("lassejlv.TermyXL")) }
+        unsafe { SetCurrentProcessExplicitAppUserModelID(windows::core::w!("com.ignition.desk")) }
     {
-        log::warn!("Failed to set the Termy XL AppUserModelID: {error}");
+        log::warn!("Failed to set the Ignition AppUserModelID: {error}");
     }
 }
 

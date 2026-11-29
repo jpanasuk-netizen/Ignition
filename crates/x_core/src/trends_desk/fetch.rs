@@ -367,7 +367,7 @@ pub struct DraftPrep {
     pub save_error: Option<String>,
 }
 
-/// Save a draft in the Termy XL data directory. This never publishes and
+/// Save a draft in the Ignition data directory. This never publishes and
 /// does not write the Termy X draft file.
 pub fn prepare_draft_file(
     path: &std::path::Path,
@@ -407,7 +407,7 @@ pub fn prepare_draft(config: &XConfig, title: &str, reply_to: Option<&str>) -> D
     prepare_draft_file(&config.drafts_path(), title, reply_to)
 }
 
-/// Explicit copy into the Termy X draft file. Nothing else in Termy XL calls this.
+/// Explicit copy into the Termy X draft file. Nothing else in Ignition calls this.
 pub fn handoff_draft_to_termy_x(text: &str, reply_to: Option<&str>) -> Result<String, String> {
     let text = text.trim();
     if text.is_empty() {

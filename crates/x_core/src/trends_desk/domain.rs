@@ -15,9 +15,9 @@ use crate::time::ymd;
 pub const QUERY_LIMIT: usize = 180;
 /// Window title and shortcut label for the standalone desk.
 /// The Termy X app, its installer, and its shortcut stay named Termy.
-pub const VISIBLE_NAME: &str = "Termy XL";
+pub const VISIBLE_NAME: &str = "Ignition";
 
-pub const GPU_NOTE: &str = "The Termy XL window is drawn with Termy's GPU renderer. An OpenCLI search still waits on the network and the browser bridge; the GPU does not make that search faster.";
+pub const GPU_NOTE: &str = "The Ignition window is drawn with Termy's GPU renderer. An OpenCLI search still waits on the network and the browser bridge; the GPU does not make that search faster.";
 pub const IMAGE_QUOTE_NOTE: &str = "Photos, GIFs, and video on a card, including a quoted tweet, open in Termy. A broken image stays a small placeholder.";
 
 /// X/OpenCLI leaves a few HTML entities in post text (`&amp;`, `&#39;`, …).
@@ -838,7 +838,7 @@ pub struct DeskSettings {
     pub expanded_width: u32,
     #[serde(default = "default_frame_height")]
     pub frame_height: u32,
-    /// Last subject page, stored with the rest of the Termy XL settings.
+    /// Last subject page, stored with the rest of the Ignition settings.
     #[serde(default)]
     pub subject_id: String,
 }
@@ -860,7 +860,9 @@ fn default_daily_at() -> String {
 }
 
 fn default_take_provider() -> String {
-    "hermes".into()
+    // Must stay a provider the picker actually offers, so a fresh install
+    // never silently routes through a retired one.
+    "cmcd".into()
 }
 
 fn default_custom_key_env() -> String {

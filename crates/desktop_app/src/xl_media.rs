@@ -1,4 +1,4 @@
-//! Card pictures for Termy XL. Downloads and decode stay off the UI thread.
+//! Card pictures for Ignition. Downloads and decode stay off the UI thread.
 //! Photos use the same in-app viewer decision as Termy X. Video and GIF
 //! playback goes through the same VLC engine.
 

@@ -1,4 +1,4 @@
-//! Slim Termy XL dock. Expanding changes width only, so the left edge stays.
+﻿//! Slim Ignition dock. Expanding changes width only, so the left edge stays.
 
 use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Styled,

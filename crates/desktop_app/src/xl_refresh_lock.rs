@@ -1,7 +1,7 @@
-//! One refresh loop, shared between Termy XL and Termy X Unified.
+﻿//! One refresh loop, shared between Ignition and Termy X Unified.
 //!
 //! Both apps can be open at once, but only one may drive OpenCLI. The first
-//! app to start takes an exclusive lock on `refresh.lock` under the Termy XL
+//! app to start takes an exclusive lock on `refresh.lock` under the Ignition
 //! data root; the other app reads the shared reports instead. The lock is
 //! released when the owning app exits (its file handle drops).
 

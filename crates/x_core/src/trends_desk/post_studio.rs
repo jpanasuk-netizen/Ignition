@@ -216,6 +216,54 @@ pub fn studio_sharpen_prompt(
     format!("Voice: {tone}\n{rule}\n\nDraft:\n{}", draft.trim())
 }
 
+/// True when a block is the agent talking about the task instead of doing it.
+///
+/// Coding-agent CLIs answer a writing prompt with a plan ("I'll turn that into
+/// three posts and check each stays under 275 characters") and then stop,
+/// especially under a one-turn cap. That sentence must never become a draft.
+pub fn is_agent_narration(block: &str) -> bool {
+    let lower = block.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return false;
+    }
+    // A real post is rarely this long, and narration almost always is.
+    if lower.len() > 400 {
+        return lower.starts_with("i'll ") || lower.starts_with("i will ");
+    }
+    const OPENERS: [&str; 12] = [
+        "i'll ",
+        "i will ",
+        "i’ll ",
+        "let me ",
+        "i'm going to ",
+        "i am going to ",
+        "here are the ",
+        "here's the ",
+        "sure, ",
+        "sure!",
+        "okay, ",
+        "ok, ",
+    ];
+    if OPENERS.iter().any(|opener| lower.starts_with(opener)) {
+        // "Here are the 3 posts" is narration; "Here are the 3 reasons the
+        // media got it wrong" is a post. Only the meta-words decide.
+        if lower.starts_with("here are the ") || lower.starts_with("here's the ") {
+            return ["post", "draft", "variation", "angle", "hook", "option", "version", "tweet"]
+                .iter()
+                .any(|word| lower.contains(word));
+        }
+        return true;
+    }
+    // Mid-block plan announcements, e.g. "I'll count each draft so…".
+    const MENTIONS: [&str; 4] = [
+        "i'll count",
+        "i will count",
+        "stays under 275",
+        "stay under 275",
+    ];
+    MENTIONS.iter().any(|needle| lower.contains(needle))
+}
+
 fn clean_variant_block(raw: &str) -> String {
     let trimmed = raw.trim();
     let trimmed = trimmed
@@ -246,7 +294,10 @@ pub fn parse_studio_variants(raw: &str) -> Vec<String> {
     for line in raw.lines() {
         if line.trim() == "---" {
             let block = clean_variant_block(&current.join("\n"));
-            if !block.is_empty() && !parts.iter().any(|existing| existing == &block) {
+            if !block.is_empty()
+                && !is_agent_narration(&block)
+                && !parts.iter().any(|existing| existing == &block)
+            {
                 parts.push(block);
             }
             current.clear();
@@ -255,12 +306,15 @@ pub fn parse_studio_variants(raw: &str) -> Vec<String> {
         }
     }
     let tail = clean_variant_block(&current.join("\n"));
-    if !tail.is_empty() && !parts.iter().any(|existing| existing == &tail) {
+    if !tail.is_empty()
+        && !is_agent_narration(&tail)
+        && !parts.iter().any(|existing| existing == &tail)
+    {
         parts.push(tail);
     }
-    if parts.is_empty() && !raw.trim().is_empty() {
-        parts.push(clean_variant_block(&raw));
-    }
+    // Nothing survived but the model did say something: it narrated instead of
+    // writing. Returning it would put the plan in the editor, which is exactly
+    // the bug this guards, so return nothing and let the caller explain.
     parts.into_iter().take(5).collect()
 }
 
@@ -608,6 +662,64 @@ mod tests {
     }
 
     #[test]
+    fn agent_narration_never_reaches_the_editor() {
+        // What a coding agent actually returns when it decides to narrate a
+        // plan instead of answering: one block of meta-commentary, no `---`.
+        let raw = "I'll turn that structural insight into three short AI posts \
+                   and check each one stays under 275 characters.\n\n\
+                   I'll count each draft so all three stay under 275 characters.";
+        let variants = parse_studio_variants(raw);
+        assert!(
+            variants.iter().all(|v| !is_agent_narration(v)),
+            "narration survived parsing: {variants:?}"
+        );
+    }
+
+    #[test]
+    fn narration_is_detected_and_real_posts_are_not() {
+        assert!(is_agent_narration(
+            "I'll turn that structural insight into three short AI posts and check each one stays under 275 characters."
+        ));
+        assert!(is_agent_narration("Let me write those three posts for you."));
+        assert!(is_agent_narration("Here are the 3 posts you asked for:"));
+        assert!(is_agent_narration("I'll count each draft so all three stay under 275 characters."));
+        // Real posts must survive.
+        assert!(!is_agent_narration("AI won't take your job.\nIt'll take your excuse."));
+        assert!(!is_agent_narration("Everyone's asking which AI model is best."));
+        assert!(!is_agent_narration("I spent a weekend automating a task I hated."));
+    }
+
+    #[test]
+    fn parse_studio_variants_drops_a_narration_block_but_keeps_real_ones() {
+        let raw = "I'll turn that insight into three posts and keep each under 275 characters.\n\n\
+                   ---\n\n\
+                   AI won't take your job.\nIt'll take your excuse.\n\n\
+                   ---\n\n\
+                   Everyone's asking which model is best. Wrong question.";
+        let variants = parse_studio_variants(raw);
+        assert_eq!(variants.len(), 2, "the narration block is dropped: {variants:?}");
+        assert!(variants[0].starts_with("AI won't take your job."));
+    }
+
+    #[test]
+    fn default_provider_is_a_live_one() {
+        // A missing settings.json must not silently put a retired provider in
+        // the menu, because it routes to whatever it maps to.
+        let settings = super::super::DeskSettings::default();
+        let provider = super::super::TakeProvider::parse(&settings.take_provider);
+        assert!(
+            matches!(
+                provider,
+                super::super::TakeProvider::Agy
+                    | super::super::TakeProvider::Muse
+                    | super::super::TakeProvider::Grok
+                    | super::super::TakeProvider::Cmcd
+            ),
+            "default provider must be one the user can actually pick, got {provider:?}"
+        );
+    }
+
+    #[test]
     fn moved_domain_and_starter_map_invariants() {
         use super::super::domain::*;
         let morning = crate::time::parse_created_at("2026-11-11T12:00:00Z").unwrap();
@@ -617,7 +729,7 @@ mod tests {
         let mut settings = DeskSettings::default();
         settings.daily_at = "06:00".into();
         assert!(daily_due(morning, &settings));
-        assert_eq!(VISIBLE_NAME, "Termy XL");
+        assert_eq!(VISIBLE_NAME, "Ignition");
         let text = draft_text_from_title("### Court filing moves");
         assert!(text.starts_with("Worth watching:"));
         let args = reply_dry_run_args("https://x.com/a/status/1", &text);

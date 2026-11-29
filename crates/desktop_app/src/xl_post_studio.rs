@@ -1,4 +1,4 @@
-//! Guided Create Post / Post Studio in Termy XL powered by Dan Koe's
+//! Guided Create Post / Post Studio in Ignition powered by Dan Koe's
 //! Content Map & 6-Part Hook Check, Ben Chan's 44 Viral Hooks, Wiz's 15
 //! Content Formats, and Smidstrup's crisp conversation opener rules.
 

@@ -219,7 +219,8 @@ pub fn interactive_command(program: &str) -> Vec<String> {
 pub fn is_termy_x_image(path: &str) -> bool {
     let lower = path.replace('/', "\\").to_ascii_lowercase();
     let name = lower.rsplit('\\').next().unwrap_or(&lower);
-    if name.contains("trends_desk") {
+    // Our own process image is never the Termy X host, under either name.
+    if name.contains("trends_desk") || name.contains("ignition") {
         return false;
     }
     let stem = name.trim_end_matches(".exe");
@@ -1134,7 +1135,7 @@ mod tests {
             Some("Agy: Google credits depleted (402)".into())
         );
         assert!(agy_credit_error("a normal reply about courts").is_none());
-        let dir = agent_work_dir(Path::new(r"C:\Users\j\AppData\Roaming\Termy XL"));
+        let dir = agent_work_dir(Path::new(r"C:\Users\j\AppData\Roaming\Ignition"));
         assert!(dir.ends_with("agent-work"));
         let line = muse_trust_line(&dir);
         assert!(line.contains("run muse once"));
@@ -1190,13 +1191,13 @@ mod tests {
             r"C:\Windows\System32\cmd.exe - Termy"
         ));
         assert!(super::super::is_termy_x_title("Termy"));
-        assert!(!super::super::is_termy_x_title("Termy XL"));
+        assert!(!super::super::is_termy_x_title("Ignition"));
         assert!(is_termy_x_image(
             r"C:\Users\j\AppData\Local\termyx-app\termy-7154b8a5.exe"
         ));
         assert!(is_termy_x_image(r"D:\apps\termy.exe"));
         assert!(!is_termy_x_image(
-            r"C:\Users\j\AppData\Local\Termy XL\trends_desk.exe"
+            r"C:\Users\j\AppData\Local\Ignition\trends_desk.exe"
         ));
     }
 

@@ -1,6 +1,6 @@
-//! Dan Koe's audience loop in Termy XL: the Content Map tab (step 1), the
+//! Dan Koe's audience loop in Ignition: the Content Map tab (step 1), the
 //! Viral Vault tab and card badge (step 2) and the Hook check on each draft
-//! (steps 3-5). Files stay in the Termy XL data folder. Nothing here posts.
+//! (steps 3-5). Files stay in the Ignition data folder. Nothing here posts.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -152,7 +152,7 @@ impl TrendsDesk {
             Ok(next) => {
                 self.dk.pick = next;
                 self.dk.input.clear();
-                self.dk.note = "Added. Saved in the Termy XL data folder.".into();
+                self.dk.note = "Added. Saved in the Ignition data folder.".into();
                 self.save_map();
             }
             Err(error) => self.dk.note = error,

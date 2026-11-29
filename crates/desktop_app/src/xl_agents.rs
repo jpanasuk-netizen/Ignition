@@ -1,4 +1,4 @@
-//! Agent launcher for the Termy XL compose card.
+//! Agent launcher for the Ignition compose card.
 //!
 //! Opening a pane and drafting never posts. Send stays on the compose card.
 
@@ -404,7 +404,7 @@ impl TrendsDesk {
                 return;
             }
         }
-        self.draft_note = "Saved Hermes settings in Termy XL. The key is not logged.".into();
+        self.draft_note = "Saved Hermes settings in Ignition. The key is not logged.".into();
         self.probe_hermes_models(cx);
         cx.notify();
     }

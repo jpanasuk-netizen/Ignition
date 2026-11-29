@@ -1,4 +1,4 @@
-//! Pink draft box inside a Termy XL gold card.
+//! Pink draft box inside a Ignition gold card.
 //!
 //! Draft take opens it on the click; the take lands as wrapped, editable
 //! text. Funny, Smart, and Spicy swap the reply and Copy copies it. The

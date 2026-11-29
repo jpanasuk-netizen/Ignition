@@ -1,7 +1,7 @@
 //! The dedicated desk Chrome.
 //!
 //! Trends Desk reads run in their own Chrome profile
-//! (`%LOCALAPPDATA%\Termy XL\desk-chrome`), launched minimized and parked
+//! (`%LOCALAPPDATA%\Ignition\desk-chrome`), launched minimized and parked
 //! off-screen, so they never open, close, or focus anything in Jeremy's
 //! everyday Chrome. On exit we kill only the instance we started.
 
@@ -14,9 +14,72 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// `%LOCALAPPDATA%\Termy XL\desk-chrome` — the desk profile's user-data-dir.
+/// `%LOCALAPPDATA%\Ignition\desk-chrome` — the desk profile's user-data-dir.
 pub fn desk_chrome_dir() -> Option<PathBuf> {
-    dirs::data_local_dir().map(|base| base.join("Termy XL").join("desk-chrome"))
+    let base = dirs::data_local_dir()?;
+    let dir = base.join("Ignition").join("desk-chrome");
+    migrate_legacy_profile(&base.join("Termy XL").join("desk-chrome"), &dir);
+    Some(dir)
+}
+
+/// Carry a signed-in desk Chrome profile across the rename.
+///
+/// The profile holds the X sign-in the whole desk depends on, so this is a
+/// merge rather than a one-shot move: every file missing from the new
+/// location is copied from the old one. That makes it idempotent and
+/// self-healing — Chrome often holds `Cookies`, `Local State` and
+/// `Preferences` open, so a first pass can legitimately be partial, and the
+/// next launch finishes the job. The old folder is never deleted.
+fn migrate_legacy_profile(legacy: &Path, dir: &Path) -> bool {
+    if !legacy.is_dir() {
+        return false;
+    }
+    if !dir.exists() {
+        if let Some(parent) = dir.parent()
+            && std::fs::create_dir_all(parent).is_err()
+        {
+            return false;
+        }
+        // A clean rename is instant and preserves everything; it only fails
+        // while Chrome is running, which is what the merge below handles.
+        if std::fs::rename(legacy, dir).is_ok() {
+            return true;
+        }
+    }
+    let filled = copy_dir(legacy, dir).unwrap_or(0);
+    filled > 0
+}
+
+/// Copy files that are missing (or empty) at the destination. Returns how
+/// many were written. Locked files are skipped, not fatal: the next launch
+/// retries them once Chrome has let go.
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<usize> {
+    let mut copied = 0usize;
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)?.flatten() {
+        let source = entry.path();
+        let target = to.join(entry.file_name());
+        if source.is_dir() {
+            copied += copy_dir(&source, &target).unwrap_or(0);
+            continue;
+        }
+        let already = std::fs::metadata(&target)
+            .map(|meta| meta.len() > 0)
+            .unwrap_or(false);
+        if already {
+            continue;
+        }
+        if std::fs::copy(&source, &target).is_ok() {
+            copied += 1;
+        }
+    }
+    Ok(copied)
+}
+
+/// True when the new profile holds the artefacts that carry the X sign-in.
+/// Used by the tests, and as the honest completion check.
+pub fn profile_has_signin(dir: &Path) -> bool {
+    dir.join("Local State").is_file() && dir.join("Default").is_dir()
 }
 
 /// Chrome flags: our own profile dir, no first-run, started minimized and
@@ -80,8 +143,73 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_signed_in_profile_moves_once_and_is_never_overwritten() {
+        let base = tempfile::tempdir().unwrap();
+        let legacy = base.path().join("Termy XL").join("desk-chrome");
+        let dir = base.path().join("Ignition").join("desk-chrome");
+        std::fs::create_dir_all(legacy.join("Default")).unwrap();
+        std::fs::write(legacy.join("Default").join("Cookies"), b"x login").unwrap();
+        std::fs::write(legacy.join("Local State"), b"{}").unwrap();
+
+        assert!(migrate_legacy_profile(&legacy, &dir), "first launch moves it");
+        assert_eq!(
+            std::fs::read(dir.join("Default").join("Cookies")).unwrap(),
+            b"x login",
+            "the X sign-in comes along"
+        );
+        assert!(
+            profile_has_signin(&dir),
+            "Local State and Default/ are what carry the sign-in"
+        );
+        assert!(!migrate_legacy_profile(&legacy, &dir), "second launch is a no-op");
+    }
+
+    /// The real failure: Chrome holds `Cookies` open, so the first pass copies
+    /// only some of the profile. The next launch must finish the job rather
+    /// than leaving a half-profile that silently reads as signed out.
+    #[test]
+    fn a_partial_copy_heals_itself_on_the_next_launch() {
+        let base = tempfile::tempdir().unwrap();
+        let legacy = base.path().join("Termy XL").join("desk-chrome");
+        let dir = base.path().join("Ignition").join("desk-chrome");
+        std::fs::create_dir_all(legacy.join("Default")).unwrap();
+        std::fs::write(legacy.join("Local State"), b"the signin").unwrap();
+        std::fs::write(legacy.join("Default").join("Preferences"), b"prefs").unwrap();
+
+        // Simulate the interrupted first pass: folder exists, files do not.
+        std::fs::create_dir_all(dir.join("Default")).unwrap();
+        assert!(!profile_has_signin(&dir));
+
+        assert!(migrate_legacy_profile(&legacy, &dir), "the merge fills the gaps");
+        assert!(profile_has_signin(&dir), "the sign-in is complete now");
+        assert_eq!(std::fs::read(dir.join("Local State")).unwrap(), b"the signin");
+        assert_eq!(
+            std::fs::read(dir.join("Default").join("Preferences")).unwrap(),
+            b"prefs"
+        );
+    }
+
+    #[test]
+    fn an_existing_file_is_never_overwritten_by_the_merge() {
+        let base = tempfile::tempdir().unwrap();
+        let legacy = base.path().join("Termy XL").join("desk-chrome");
+        let dir = base.path().join("Ignition").join("desk-chrome");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(legacy.join("Local State"), b"stale").unwrap();
+        std::fs::write(dir.join("Local State"), b"current").unwrap();
+
+        migrate_legacy_profile(&legacy, &dir);
+        assert_eq!(
+            std::fs::read(dir.join("Local State")).unwrap(),
+            b"current",
+            "the live profile wins"
+        );
+    }
+
+    #[test]
     fn desk_chrome_args_are_our_own_offscreen_profile() {
-        let dir = Path::new(r"C:\Users\jpana\AppData\Local\Termy XL\desk-chrome");
+        let dir = Path::new(r"C:\Users\jpana\AppData\Local\Ignition\desk-chrome");
         let args = chrome_args(dir);
         assert!(
             args.iter()

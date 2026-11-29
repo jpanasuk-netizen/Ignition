@@ -1058,7 +1058,7 @@ impl XPanel {
         Self::new_in(cx, fill_window, termy_x::config::default_config_dir())
     }
 
-    /// `config_dir` is the only directory this panel may write. Termy XL passes
+    /// `config_dir` is the only directory this panel may write. Ignition passes
     /// its own data root. Termy X keeps the default config directory.
     pub fn new_in(cx: &mut Context<Self>, fill_window: bool, config_dir: PathBuf) -> Self {
         let config = if fill_window {
@@ -7173,13 +7173,13 @@ impl XPanel {
                 .items_center()
                 .child(x_button!(
                     "x-open-trends-desk",
-                    "Open Termy XL",
+                    "Open Ignition",
                     cx.listener(|_, _, _, cx| {
                         if let Err(error) = crate::trends_desk::open_in(
                             cx,
                             crate::trends_desk::DeskOptions::default(),
                         ) {
-                            log::error!("Termy XL did not open: {error}");
+                            log::error!("Ignition did not open: {error}");
                         }
                         cx.stop_propagation();
                         cx.notify();

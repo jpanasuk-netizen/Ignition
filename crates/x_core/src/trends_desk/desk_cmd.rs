@@ -1,7 +1,7 @@
-//! Non-interactive Termy XL commands for Grok Bot and Hermes.
+﻿//! Non-interactive Ignition commands for Grok Bot and Hermes.
 //!
 //! Every result says `posted: false`. Queueing a reply writes a draft in the
-//! Termy XL data folder. Nothing here publishes.
+//! Ignition data folder. Nothing here publishes.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -38,7 +38,7 @@ pub fn search_subject(data_root: &Path, subject: &str, runner: Arc<dyn CommandRu
     };
     let topics = store.load_topics();
     let Some(topic) = topic_by_subject(&topics, subject) else {
-        return fail(&format!("no Termy XL column named {subject}"));
+        return fail(&format!("no Ignition column named {subject}"));
     };
     let settings = store.load_settings();
     let desk = OpenCliDesk::new(&isolated_opencli_config(data_root), runner).with_hermes_dir(None);
@@ -79,7 +79,7 @@ pub fn find_cached_post(data_root: &Path, tweet: &str) -> Result<SourcePost, Str
                 || post.url == tweet.trim()
                 || post.url.ends_with(&format!("/{wanted}"))
         })
-        .ok_or_else(|| format!("tweet {wanted} is not in the Termy XL desk cache"))
+        .ok_or_else(|| format!("tweet {wanted} is not in the Ignition desk cache"))
 }
 
 pub fn takes_for_tweet(
@@ -136,7 +136,7 @@ pub fn save_draft(data_root: &Path, text: &str, tweet: Option<&str>) -> Value {
     queue_reply(data_root, tweet.unwrap_or(""), text)
 }
 
-/// Write one reply into the Termy XL draft file. Does not post.
+/// Write one reply into the Ignition draft file. Does not post.
 pub fn queue_reply(data_root: &Path, tweet: &str, text: &str) -> Value {
     let text = text.trim();
     if text.is_empty() {

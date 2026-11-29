@@ -1,4 +1,4 @@
-//! Termy XL log file. Secrets are stripped before anything is written.
+﻿//! Ignition log file. Secrets are stripped before anything is written.
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;

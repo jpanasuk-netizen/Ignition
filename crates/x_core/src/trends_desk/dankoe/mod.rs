@@ -1,4 +1,4 @@
-//! Dan Koe's audience loop inside Termy XL: a content map (step 1), a vault of
+﻿//! Dan Koe's audience loop inside Ignition: a content map (step 1), a vault of
 //! posts that beat their author's usual numbers (step 2) and a hook check for
 //! drafts (steps 3-5). Everything here is local. Nothing posts.
 

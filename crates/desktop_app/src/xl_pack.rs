@@ -1,4 +1,4 @@
-//! Heat, filters, hit list, receipts, palette, and keys for Termy XL.
+//! Heat, filters, hit list, receipts, palette, and keys for Ignition.
 //!
 //! Keys never send. Refresh only starts a search.
 
@@ -416,7 +416,7 @@ impl TrendsDesk {
                 .flex()
                 .flex_col()
                 .gap(px(8.0))
-                .child("Termy areas use the existing panel, writing only in the Termy XL data folder. Sends still need a click. Image quotes stay unsupported.");
+                .child("Termy areas use the existing panel, writing only in the Ignition data folder. Sends still need a click. Image quotes stay unsupported.");
             let areas = [
                 (crate::x_panel::XSection::Timeline, "Timeline"),
                 (crate::x_panel::XSection::Search, "Search"),
@@ -458,7 +458,7 @@ impl TrendsDesk {
                 list = list.child(format!("{} · {when} · {}", mark.status, mark.url));
             }
             if self.pack.receipts.is_empty() {
-                list = list.child("No replies sent from Termy XL yet.");
+                list = list.child("No replies sent from Ignition yet.");
             }
             list = list.child(button(
                 "desk-board-back-2",

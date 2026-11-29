@@ -177,39 +177,71 @@ impl TrendsDesk {
                     ))
                     .into_any_element()
             } else {
-                let mut list = div().flex().flex_col().gap(px(6.0));
+                let mut list = div().flex().flex_col().gap(px(8.0));
                 for pick in &brief.replies {
                     let url = pick.url.clone();
                     list = list.child(
                         div()
                             .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(8.0))
-                            .p(px(10.0))
-                            .rounded(px(8.0))
-                            .bg(rgb(BG_BUTTON))
+                            .flex_col()
+                            .gap(px(6.0))
+                            .p(px(12.0))
+                            .rounded(px(10.0))
+                            .bg(rgb(BG_CARD))
+                            .border_1()
+                            .border_color(rgb(BD_FOCUS))
+                            // Who and how hot, in one scannable line.
                             .child(
                                 div()
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .text_size(px(13.0))
-                                    .whitespace_normal()
-                                    .child(format!(
-                                        "@{} · {}m · {:.0}/h",
-                                        pick.author,
-                                        pick.age_secs / 60,
-                                        pick.heat
-                                    )),
+                                    .flex()
+                                    .flex_row()
+                                    .justify_between()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(TX_PRIMARY))
+                                            .child(format!("@{}", pick.author)),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.0))
+                                            .text_color(rgb(AC_GOLD))
+                                            .child(format!(
+                                                "{}m · {:.0}/h",
+                                                pick.age_secs / 60,
+                                                pick.heat
+                                            )),
+                                    ),
                             )
-                            .child(button(
-                                SharedString::from(format!("desk-ignition-reply-{}", pick.card_id)),
-                                "Reply",
-                                false,
-                                cx.listener(move |this, _, _, cx| {
-                                    this.open_status_link(&url, cx);
-                                }),
-                            )),
+                            // The post itself — the whole reason the row exists.
+                            .child(
+                                div()
+                                    .text_size(px(14.0))
+                                    .line_height(px(20.0))
+                                    .whitespace_normal()
+                                    .text_color(rgb(TX_PRIMARY))
+                                    .child(pick.text.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap(px(8.0))
+                                    .items_center()
+                                    .child(button(
+                                        SharedString::from(format!(
+                                            "desk-ignition-reply-{}",
+                                            pick.card_id
+                                        )),
+                                        "Reply",
+                                        true,
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.open_status_link(&url, cx);
+                                        }),
+                                    )),
+                            ),
                     );
                 }
                 list.into_any_element()

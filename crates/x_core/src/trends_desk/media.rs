@@ -1,5 +1,5 @@
-//! Card media from OpenCLI rows: kinds, posters, quoted tweets, and a
-//! width-bounded tile grid. Bytes live under the Termy XL cache.
+﻿//! Card media from OpenCLI rows: kinds, posters, quoted tweets, and a
+//! width-bounded tile grid. Bytes live under the Ignition cache.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,12 +28,12 @@ pub struct QuotedTweet {
 }
 
 impl QuotedTweet {
-    /// "Quote · @author", with the display name when the row has one.
+    /// "Quote Â· @author", with the display name when the row has one.
     pub fn header(&self) -> String {
         match (self.name.is_empty(), self.author.is_empty()) {
             (_, true) => "Quote".into(),
-            (true, false) => format!("Quote · @{}", self.author),
-            (false, false) => format!("Quote · {} · @{}", self.name, self.author),
+            (true, false) => format!("Quote Â· @{}", self.author),
+            (false, false) => format!("Quote Â· {} Â· @{}", self.name, self.author),
         }
     }
 
@@ -212,14 +212,14 @@ pub fn preview_url(item: &MediaItem) -> Option<String> {
 pub fn play_badge(kind: MediaKind) -> Option<&'static str> {
     match kind {
         MediaKind::Photo => None,
-        MediaKind::Video => Some("▶"),
+        MediaKind::Video => Some("â–¶"),
         MediaKind::Gif => Some("GIF"),
     }
 }
 
 /// Pink close control. Large enough to hit, and drawn as an icon.
 pub const CLOSE_HIT: f32 = 56.0;
-pub const CLOSE_ICON: &str = "✕";
+pub const CLOSE_ICON: &str = "âœ•";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MediaClick {
@@ -424,7 +424,7 @@ mod tests {
             text: "hello".into(),
             ..QuotedTweet::default()
         };
-        assert_eq!(full.header(), "Quote · Grace · @grace");
+        assert_eq!(full.header(), "Quote Â· Grace Â· @grace");
         assert_eq!(full.body(), "hello");
         let bare = QuotedTweet {
             url: "https://x.com/i/status/5".into(),
@@ -439,7 +439,7 @@ mod tests {
                 ..QuotedTweet::default()
             }
             .header(),
-            "Quote · @g"
+            "Quote Â· @g"
         );
     }
 
@@ -494,7 +494,7 @@ mod tests {
             preview_url(&quoted.media[0]).as_deref(),
             Some("https://pbs.twimg.com/tweet_video_thumb/clip.jpg")
         );
-        assert_eq!(play_badge(MediaKind::Video), Some("▶"));
+        assert_eq!(play_badge(MediaKind::Video), Some("â–¶"));
         assert_eq!(play_badge(MediaKind::Gif), Some("GIF"));
         assert!(play_badge(MediaKind::Photo).is_none());
         let post = super::super::domain::SourcePost::from_value(&row).unwrap();
@@ -550,7 +550,7 @@ mod tests {
 
     #[test]
     fn close_control_is_a_large_icon_and_player_clicks_do_not_draft() {
-        assert_eq!(CLOSE_ICON, "✕");
+        assert_eq!(CLOSE_ICON, "âœ•");
         assert!(CLOSE_HIT >= 44.0);
         let (x, y, w, h) = close_hit_box(687.0);
         assert_eq!((w, h), (CLOSE_HIT, CLOSE_HIT));

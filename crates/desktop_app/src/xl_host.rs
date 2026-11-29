@@ -1,4 +1,4 @@
-//! Place Termy XL against Termy X, or on the right half of the monitor.
+﻿//! Place Ignition against Termy X, or on the right half of the monitor.
 
 use gpui_kit::{App, Window, px, size};
 
@@ -117,7 +117,7 @@ pub(crate) fn focus_existing() {
             SetForegroundWindow, SetWindowPos, ShowWindow,
         };
         use windows::core::PCWSTR;
-        let title: Vec<u16> = "Termy XL"
+        let title: Vec<u16> = "Ignition"
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();

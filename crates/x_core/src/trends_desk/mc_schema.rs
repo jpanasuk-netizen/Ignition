@@ -1,4 +1,4 @@
-//! TermyMC schema: the Metricool-style tables Termy XL was missing.
+﻿//! TermyMC schema: the Metricool-style tables Ignition was missing.
 //!
 //! This is the single source of truth for the extra tables `desk.db` carries on
 //! the `termymc` branch. They are created with `CREATE TABLE IF NOT EXISTS`, so
@@ -178,7 +178,7 @@ fn open(root: &Path) -> rusqlite::Result<Connection> {
     Ok(conn)
 }
 
-// ─── accounts ─────────────────────────────────────────────────────────────
+// â”€â”€â”€ accounts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 pub fn upsert_account(
     root: &Path,
@@ -262,7 +262,7 @@ pub fn default_account(root: &Path) -> Option<String> {
     .ok()
 }
 
-// ─── scheduled_posts ──────────────────────────────────────────────────────
+// â”€â”€â”€ scheduled_posts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScheduledPost {
@@ -390,7 +390,7 @@ pub fn cancel_scheduled(root: &Path, id: i64) {
     }
 }
 
-// ─── post_metrics ─────────────────────────────────────────────────────────
+// â”€â”€â”€ post_metrics â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /// Record one engagement snapshot for a post. Every call appends a row, so the
 /// table is the growth time series, not just the latest numbers.
@@ -457,7 +457,7 @@ pub fn daily_metrics(root: &Path, since_unix: i64) -> Vec<(String, i64, i64, i64
     out
 }
 
-// ─── best_times ───────────────────────────────────────────────────────────
+// â”€â”€â”€ best_times â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 pub fn replace_best_times(root: &Path, account_id: &str, slots: &[(i64, i64, i64)], now: i64) {
     let Ok(conn) = open(root) else {
@@ -498,7 +498,7 @@ pub fn best_times(root: &Path, account_id: &str, limit: i64) -> Vec<(i64, i64, i
     out
 }
 
-// ─── hashtag_stats ────────────────────────────────────────────────────────
+// â”€â”€â”€ hashtag_stats â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 pub fn record_hashtags(root: &Path, tags: &[String], likes: i64, views: i64, now: i64) {
     let Ok(conn) = open(root) else {
@@ -558,7 +558,7 @@ pub fn hashtags_in(text: &str) -> Vec<String> {
     out
 }
 
-// ─── link_clicks ──────────────────────────────────────────────────────────
+// â”€â”€â”€ link_clicks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 pub fn record_click(root: &Path, url: &str, source: &str, campaign: &str, now: i64) {
     if let Ok(conn) = open(root) {
@@ -583,7 +583,7 @@ pub fn clicks_for(root: &Path, url: &str) -> i64 {
         .unwrap_or(0)
 }
 
-// ─── inbox ────────────────────────────────────────────────────────────────
+// â”€â”€â”€ inbox â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 pub fn upsert_inbox(
     root: &Path,
@@ -656,7 +656,7 @@ pub fn inbox(root: &Path, limit: i64) -> Vec<(String, String, String, String, St
     out
 }
 
-// ─── competitors ──────────────────────────────────────────────────────────
+// â”€â”€â”€ competitors â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 pub fn add_competitor(root: &Path, handle: &str, display_name: &str, now: i64) {
     if let Ok(conn) = open(root) {
@@ -719,7 +719,7 @@ pub fn competitor_growth(root: &Path, handle: &str) -> Option<(i64, i64, i64)> {
     .ok()
 }
 
-// ─── published ───────────────────────────────────────────────────────────
+// â”€â”€â”€ published â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /// Record a post Jeremy published. One row per card, so a double receipt is
 /// harmless.
@@ -841,7 +841,7 @@ pub fn latest_counts(root: &Path, card_id: &str) -> Option<(String, i64, i64, i6
     .ok()
 }
 
-// ─── activity ─────────────────────────────────────────────────────────────
+// â”€â”€â”€ activity â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 pub fn log_activity(root: &Path, kind: &str, detail: &str, now: i64) {
     if let Ok(conn) = open(root) {

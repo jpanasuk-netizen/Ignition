@@ -1,6 +1,6 @@
 //! Dan Koe step 1: Point A, Point B, 2-3 topics, 3-5 subtopics each and
 //! 3-5 post ideas per subtopic. Drafts can be tagged to one subtopic so every
-//! post is a step from A to B. Saved in the Termy XL data folder only.
+//! post is a step from A to B. Saved in the Ignition data folder only.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
