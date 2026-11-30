@@ -229,6 +229,11 @@ pub fn interactive_command(program: &str) -> Vec<String> {
 pub fn is_termy_x_image(path: &str) -> bool {
     let lower = path.replace('/', "\\").to_ascii_lowercase();
     let name = lower.rsplit('\\').next().unwrap_or(&lower);
+    // Anything in our own install folder is ours, under any name — the
+    // legacy "termy-xl.exe" ships there too and must never read as a host.
+    if lower.contains("\\ignition\\") {
+        return false;
+    }
     // Our own process image is never the Termy X host, under either name.
     if name.contains("trends_desk") || name.contains("ignition") {
         return false;

@@ -46,39 +46,65 @@ pub fn termy_xl_data_root() -> PathBuf {
     root
 }
 
+const OPTIONAL_LEGACY_FILES: &[&[&str]] = &[
+    &["content_map.json"],
+    &["viral_vault.json"],
+    &["brand_playbook.json"],
+    &["trends-desk", "settings.json"],
+];
+
+fn copy_file_if_missing(from: &Path, to: &Path) -> bool {
+    if !from.is_file() || to.exists() {
+        return false;
+    }
+    if let Some(parent) = to.parent()
+        && fs::create_dir_all(parent).is_err()
+    {
+        return false;
+    }
+    fs::copy(from, to).is_ok()
+}
+
 /// Copy a previous `Termy XL` data folder into `Ignition` the first time it
-/// runs. Never overwrites, never deletes the old folder, and never fails a
-/// launch: a missing or unreadable legacy folder simply means a fresh start.
+/// runs, and backfill any missing optional files (`content_map.json`,
+/// `viral_vault.json`, `brand_playbook.json`, `trends-desk/settings.json`)
+/// once if absent in `Ignition` and present in `Termy XL`. Never overwrites,
+/// never deletes or renames the old folder, and never fails a launch.
 pub fn migrate_legacy_root(base: &Path, root: &Path) -> bool {
     let legacy = base.join(LEGACY_DATA_FOLDER);
     if legacy == *root || !legacy.is_dir() {
         return false;
     }
-    // Only migrate into an empty/new root, so a real Ignition folder is never
-    // clobbered by stale Termy XL data.
-    if root.join("desk.db").exists() || root.join("pack.json").exists() {
-        return false;
-    }
-    if fs::create_dir_all(root).is_err() {
-        return false;
-    }
+    let already_initialized = root.join("desk.db").exists() || root.join("pack.json").exists();
     let mut copied = 0usize;
-    let Ok(entries) = fs::read_dir(&legacy) else {
-        return false;
-    };
-    for entry in entries.flatten() {
-        let from = entry.path();
-        if !from.is_file() {
-            continue;
+    if !already_initialized {
+        if fs::create_dir_all(root).is_err() {
+            return false;
         }
-        let Some(name) = from.file_name() else {
-            continue;
+        let Ok(entries) = fs::read_dir(&legacy) else {
+            return false;
         };
-        let to = root.join(name);
-        if to.exists() {
-            continue;
+        for entry in entries.flatten() {
+            let from = entry.path();
+            if !from.is_file() {
+                continue;
+            }
+            let Some(name) = from.file_name() else {
+                continue;
+            };
+            if copy_file_if_missing(&from, &root.join(name)) {
+                copied += 1;
+            }
         }
-        if fs::copy(&from, &to).is_ok() {
+    }
+    for parts in OPTIONAL_LEGACY_FILES {
+        let mut from = legacy.clone();
+        let mut to = root.to_path_buf();
+        for part in *parts {
+            from.push(part);
+            to.push(part);
+        }
+        if copy_file_if_missing(&from, &to) {
             copied += 1;
         }
     }
@@ -287,6 +313,51 @@ mod tests {
         let root = base.path().join("Ignition");
         assert!(!migrate_legacy_root(base.path(), &root));
         assert!(!root.exists(), "a fresh install creates nothing up front");
+    }
+
+    #[test]
+    fn missing_optional_files_are_backfilled_without_overwriting_existing() {
+        let base = tempfile::tempdir().unwrap();
+        let legacy = base.path().join(LEGACY_DATA_FOLDER);
+        let root = base.path().join(DATA_FOLDER);
+        std::fs::create_dir_all(legacy.join(DIR_NAME)).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+
+        std::fs::write(legacy.join("desk.db"), b"stale legacy db").unwrap();
+        std::fs::write(legacy.join("content_map.json"), b"{\"topics\":[]}").unwrap();
+        std::fs::write(legacy.join("viral_vault.json"), b"{\"entries\":[1]}").unwrap();
+        std::fs::write(legacy.join("brand_playbook.json"), b"{\"done\":[\"1:0\"]}").unwrap();
+        std::fs::write(legacy.join(DIR_NAME).join("settings.json"), b"{\"focus\":\"AI\"}").unwrap();
+
+        std::fs::write(root.join("desk.db"), b"live ignition db").unwrap();
+        std::fs::write(root.join("viral_vault.json"), b"live ignition vault").unwrap();
+
+        assert!(
+            migrate_legacy_root(base.path(), &root),
+            "missing optional files should backfill even when desk.db exists"
+        );
+        assert_eq!(std::fs::read(root.join("desk.db")).unwrap(), b"live ignition db");
+        assert_eq!(
+            std::fs::read(root.join("viral_vault.json")).unwrap(),
+            b"live ignition vault"
+        );
+        assert_eq!(
+            std::fs::read(root.join("content_map.json")).unwrap(),
+            b"{\"topics\":[]}"
+        );
+        assert_eq!(
+            std::fs::read(root.join("brand_playbook.json")).unwrap(),
+            b"{\"done\":[\"1:0\"]}"
+        );
+        assert_eq!(
+            std::fs::read(root.join(DIR_NAME).join("settings.json")).unwrap(),
+            b"{\"focus\":\"AI\"}"
+        );
+        assert!(legacy.join("content_map.json").is_file(), "legacy must never be deleted");
+        assert!(
+            !migrate_legacy_root(base.path(), &root),
+            "second pass is a no-op once optional files exist"
+        );
     }
 
     #[test]

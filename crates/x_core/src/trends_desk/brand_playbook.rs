@@ -1,4 +1,4 @@
-﻿//! Ben Chan's "Complete Guide To Building A Personal Brand On Twitter",
+//! Ben Chan's "Complete Guide To Building A Personal Brand On Twitter",
 //! transcribed from https://x.com/ItsMeBenChan/status/2125982159043473712
 //!
 //! Nine steps, each with six actions and one action step. The desk shows them
@@ -173,6 +173,14 @@ impl PlaybookProgress {
         }
     }
 
+    pub fn mark_all_done(&mut self) {
+        for step in BRAND_PLAYBOOK {
+            for index in 0..step.actions.len() {
+                self.done.insert(Self::key(step.index, index));
+            }
+        }
+    }
+
     pub fn step_done(&self, step: &PlaybookStep) -> usize {
         (0..step.actions.len())
             .filter(|index| self.is_done(step.index, *index))
@@ -215,7 +223,7 @@ pub fn save_playbook(data_root: &Path, progress: &PlaybookProgress) -> Result<()
 
 pub fn playbook_status_line(progress: &PlaybookProgress) -> String {
     format!(
-        "{} of {} actions done Â· {}%",
+        "{} of {} actions done … {}%",
         progress.total_done(),
         PlaybookProgress::total_actions(),
         progress.percent()
@@ -257,6 +265,17 @@ mod tests {
     }
 
     #[test]
+    fn mark_all_done_completes_every_action() {
+        let mut progress = PlaybookProgress::default();
+        progress.mark_all_done();
+        assert_eq!(progress.total_done(), PlaybookProgress::total_actions());
+        assert_eq!(progress.percent(), 100);
+        for step in BRAND_PLAYBOOK {
+            assert_eq!(progress.step_done(step), step.actions.len());
+        }
+    }
+
+    #[test]
     fn progress_round_trips_on_disk() {
         let dir = tempfile::tempdir().unwrap();
         let mut progress = PlaybookProgress::default();
@@ -264,6 +283,34 @@ mod tests {
         progress.toggle(9, 5);
         save_playbook(dir.path(), &progress).unwrap();
         assert_eq!(load_playbook(dir.path()), progress);
-        assert_eq!(load_playbook(&dir.path().join("missing")), PlaybookProgress::default());
+        assert_eq!(
+            load_playbook(&dir.path().join("missing")),
+            PlaybookProgress::default()
+        );
+    }
+
+    #[test]
+    fn playbook_strings_have_no_mojibake() {
+        let markers = ["�", "·", "�", "�", "—", "’", "�", "�"];
+        let mut samples: Vec<String> = Vec::new();
+        for step in BRAND_PLAYBOOK {
+            samples.push(step.title.to_string());
+            samples.push(step.summary.to_string());
+            samples.push(step.action_step.to_string());
+            for action in step.actions {
+                samples.push((*action).to_string());
+            }
+        }
+        let mut full = PlaybookProgress::default();
+        full.mark_all_done();
+        samples.push(playbook_status_line(&PlaybookProgress::default()));
+        samples.push(playbook_status_line(&full));
+        for text in &samples {
+            assert!(!text.contains('\u{feff}'), "unexpected BOM in {text}");
+            assert!(!text.contains('\u{fffd}'), "replacement char in {text}");
+            for marker in markers {
+                assert!(!text.contains(marker), "mojibake {marker:?} in {text}");
+            }
+        }
     }
 }

@@ -595,3 +595,29 @@ fn a_late_take_never_replaces_typed_text() {
     );
     assert_eq!(text_after_take("", "generated", ""), "generated");
 }
+
+#[test]
+fn active_picker_and_parse_fallback_default_to_cmcd() {
+    assert_eq!(
+        TakeProvider::PICKER,
+        [
+            TakeProvider::Cmcd,
+            TakeProvider::Agy,
+            TakeProvider::Muse,
+            TakeProvider::Grok,
+        ]
+    );
+    assert_eq!(TakeProvider::parse(""), TakeProvider::Cmcd);
+    assert_eq!(TakeProvider::parse("unknown"), TakeProvider::Cmcd);
+    assert_eq!(TakeProvider::parse("free"), TakeProvider::Cmcd);
+    assert_eq!(TakeProvider::parse("cmdc"), TakeProvider::Cmcd);
+    assert_eq!(TakeProvider::parse("commandcode"), TakeProvider::Cmcd);
+    assert_eq!(TakeProvider::parse("cmcd"), TakeProvider::Cmcd);
+    assert_eq!(TakeProvider::parse("agy"), TakeProvider::Agy);
+    assert_eq!(TakeProvider::parse("muse"), TakeProvider::Muse);
+    assert_eq!(TakeProvider::parse("grok"), TakeProvider::Grok);
+    assert_eq!(TakeProvider::Cmcd.caption(), "Provider · cmcd");
+    assert_eq!(TakeProvider::Free.caption(), "Provider · cmcd");
+    assert!(reply_is_status("cmcd · timed out"));
+    assert!(reply_is_status("cmcd CLI (commandcode) was not found. Nothing was drafted."));
+}

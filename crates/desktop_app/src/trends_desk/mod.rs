@@ -1556,7 +1556,7 @@ mod xl_autoscroll;
 #[path = "../xl_ignition_view.rs"]
 mod xl_ignition_view;
 #[path = "../xl_loop.rs"]
-mod xl_loop;
+pub(crate) mod xl_loop;
 #[path = "../xl_media.rs"]
 mod xl_media;
 #[path = "../xl_post_studio.rs"]

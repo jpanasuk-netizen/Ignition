@@ -224,3 +224,146 @@ pub fn load_current(root: &Path) -> HashMap<String, SavedTake> {
     }
     out
 }
+
+fn is_confirmed_reply_status(status: &str) -> bool {
+    let normalized = status.trim().to_ascii_lowercase();
+    matches!(
+        normalized.as_str(),
+        "confirmed" | "ok" | "sent" | "replied" | ""
+    )
+}
+
+/// Every card/status id and URL already replied to in `desk.db`'s `replied`
+/// table (excluding failed/pending attempts).
+pub fn confirmed_replied_refs(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let Ok(conn) = open(root) else {
+        return out;
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT card_id, url, status, parent_id, parent_url, reply_id FROM replied",
+    ) else {
+        return out;
+    };
+    let Ok(rows) = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, String>(4)?,
+            row.get::<_, String>(5)?,
+        ))
+    }) else {
+        return out;
+    };
+    let mut push_ref = |raw: &str| {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if !out.iter().any(|existing| existing == trimmed) {
+            out.push(trimmed.to_string());
+        }
+        if let Some(id) = super::pack::status_id(trimmed)
+            && !out.iter().any(|existing| existing == &id)
+        {
+            out.push(id);
+        }
+    };
+    for (card_id, url, status, parent_id, parent_url, reply_id) in rows.flatten() {
+        if !is_confirmed_reply_status(&status) {
+            continue;
+        }
+        push_ref(&card_id);
+        push_ref(&parent_id);
+        push_ref(&parent_url);
+        push_ref(&url);
+        push_ref(&reply_id);
+    }
+    out
+}
+
+/// True once at least one post or fetch run has been recorded in `desk.db`.
+pub fn has_fetched_feed(root: &Path) -> bool {
+    let Ok(conn) = open(root) else {
+        return false;
+    };
+    let posts: i64 = conn
+        .query_row("SELECT COUNT(*) FROM posts", [], |row| row.get(0))
+        .unwrap_or(0);
+    if posts > 0 {
+        return true;
+    }
+    let runs: i64 = conn
+        .query_row("SELECT COUNT(*) FROM runs", [], |row| row.get(0))
+        .unwrap_or(0);
+    runs > 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn confirmed_replied_refs_collects_ids_and_urls_and_skips_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        sync_replied(
+            dir.path(),
+            &[
+                ReplyMark {
+                    card_id: "https://x.com/ada/status/101".into(),
+                    url: "https://x.com/me/status/202".into(),
+                    at_unix: 1_700_000_000,
+                    status: "confirmed".into(),
+                    text: "nice".into(),
+                    parent_id: "101".into(),
+                    parent_url: "https://x.com/ada/status/101".into(),
+                    reply_id: "202".into(),
+                    reply_url: "https://x.com/me/status/202".into(),
+                },
+                ReplyMark {
+                    card_id: "303".into(),
+                    url: String::new(),
+                    at_unix: 1_700_000_001,
+                    status: "failed".into(),
+                    text: "err".into(),
+                    parent_id: "303".into(),
+                    parent_url: "https://x.com/bob/status/303".into(),
+                    reply_id: String::new(),
+                    reply_url: String::new(),
+                },
+            ],
+        );
+        let refs = confirmed_replied_refs(dir.path());
+        assert!(refs.contains(&"101".to_string()));
+        assert!(refs.contains(&"202".to_string()));
+        assert!(refs.contains(&"https://x.com/ada/status/101".to_string()));
+        assert!(refs.contains(&"https://x.com/me/status/202".to_string()));
+        assert!(!refs.contains(&"303".to_string()));
+        assert!(!refs.contains(&"https://x.com/bob/status/303".to_string()));
+    }
+
+    #[test]
+    fn has_fetched_feed_tracks_posts_and_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!has_fetched_feed(dir.path()));
+        save_run(dir.path(), "ai", "AI", "fresh", 0, 100);
+        assert!(has_fetched_feed(dir.path()));
+
+        let dir2 = tempfile::tempdir().unwrap();
+        assert!(!has_fetched_feed(dir2.path()));
+        save_posts(
+            dir2.path(),
+            &[SourcePost {
+                id: "1".into(),
+                author: "ada".into(),
+                text: "hello".into(),
+                url: "https://x.com/ada/status/1".into(),
+                ..SourcePost::default()
+            }],
+            100,
+        );
+        assert!(has_fetched_feed(dir2.path()));
+    }
+}

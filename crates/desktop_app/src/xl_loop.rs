@@ -1,5 +1,5 @@
-//! Dan Koe's audience loop in Ignition: the Content Map tab (step 1), the
-//! Viral Vault tab and card badge (step 2) and the Hook check on each draft
+//! Dan Koe's audience loop in Ignition: the Ideas (Content Map) tab (step 1),
+//! the Swipe file tab and card badge (step 2) and the Hook check on each draft
 //! (steps 3-5). Files stay in the Ignition data folder. Nothing here posts.
 
 use std::cell::RefCell;
@@ -21,6 +21,16 @@ use super::{Field, TrendsDesk, button};
 
 type FlagCache = (u64, HashMap<String, ViralFlag>);
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum LoopConfirm {
+    ReloadStarterMap,
+    RemoveTopic(usize),
+    RemoveSubtopic(usize, usize),
+    RemoveIdea(usize, usize, usize),
+    RemoveVault(String),
+    ResetPlaybook,
+}
+
 #[derive(Default)]
 pub(crate) struct LoopUi {
     pub(crate) map: ContentMap,
@@ -30,6 +40,7 @@ pub(crate) struct LoopUi {
     pub(crate) playbook: termy_x::trends_desk::PlaybookProgress,
     pub(crate) open_step: Option<u8>,
     pub(crate) open_all_steps: bool,
+    pub(crate) pending_confirm: Option<LoopConfirm>,
     pub(crate) busy: HashSet<String>,
     pub(crate) note: String,
     /// Subtopics whose full idea list is unfolded. The library holds ~24
@@ -40,38 +51,48 @@ pub(crate) struct LoopUi {
     flags: RefCell<Option<FlagCache>>,
 }
 
-/// Ready-made audience transformations. Clicking Suggest drops the next pair
-/// into Point A/Point B; every field stays editable after.
-const POINT_SUGGESTIONS: &[(&str, &str)] = &[
+/// Ready-made audience transformations: (short label, before, after).
+/// `{niche}` in a pair resolves to the account's niche. All of them render
+/// as clickable buttons on the Ideas tab, so every option is visible at once
+/// instead of hiding behind a cycle button.
+pub(crate) const POINT_SUGGESTIONS: &[(&str, &str, &str)] = &[
     (
+        "Stop consuming, start shipping",
         "Confused by {niche}, consuming without shipping",
         "Shipping useful {niche} work every week, with proof",
     ),
     (
+        "Hard work → visible work",
         "Working hard in {niche} with nothing to show for it",
         "A visible body of {niche} work that opens doors",
     ),
     (
+        "Copycat → own voice",
         "Copying whatever everyone else in {niche} does",
         "A point of view in {niche} that people seek out",
     ),
     (
+        "Reader → teacher",
         "Stuck reading about {niche} instead of doing it",
         "Teaching {niche} back to a small, loyal audience",
     ),
     (
+        "Burnout → calm system",
         "Burnt out chasing every {niche} trend",
         "A calm weekly {niche} system that compounds",
     ),
     (
+        "Skilled → known",
         "Good at {niche} but completely invisible",
         "Known by name for {niche} by exactly the right people",
     ),
     (
+        "Restarting → compounding",
         "Starting over in {niche} every month",
         "One {niche} project that grows for years",
     ),
     (
+        "Afraid to post → posting daily",
         "Afraid to post about {niche} in public",
         "Posting about {niche} daily without overthinking it",
     ),
@@ -130,6 +151,21 @@ fn clip(text: &str, max: usize) -> String {
     }
 }
 
+pub(crate) fn is_valid_http_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    let Some(rest) = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    !host.is_empty()
+        && !host.starts_with('.')
+        && !host.ends_with('.')
+        && !trimmed.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+}
+
 impl TrendsDesk {
     // ── storage ────────────────────────────────────────────────────────────
 
@@ -145,11 +181,11 @@ impl TrendsDesk {
 
     fn save_vault_file(&mut self) {
         if !self.writable {
-            self.dk.note = "The data folder is read-only. The vault was not saved.".into();
+            self.dk.note = "The data folder is read-only. The Swipe file was not saved.".into();
             return;
         }
         if let Err(error) = save_vault(&self.data_root, &self.dk.vault) {
-            self.dk.note = format!("Vault save failed: {error}");
+            self.dk.note = format!("Swipe file save failed: {error}");
         }
     }
 
@@ -175,32 +211,35 @@ impl TrendsDesk {
     /// Trade the before/after. Typing your "after" into Point A is the
     /// natural mistake, so fixing it is one click, not two cut-and-pastes.
     pub(crate) fn map_swap_points(&mut self) {
+        self.dk.pending_confirm = None;
         self.dk.map.swap_points();
         self.save_map();
         self.dk.note = "Swapped Point A and Point B.".into();
     }
 
-    /// Drop the next ready-made audience transformation into Point A/B. The
-    /// fields stay editable — a suggestion is a starting point, not a rule.
-    pub(crate) fn map_suggest_points(&mut self) {
-        let (before, after) = POINT_SUGGESTIONS[self.dk.suggest_index % POINT_SUGGESTIONS.len()];
-        self.dk.suggest_index += 1;
+    /// Apply a named pair to Point A/Point B. `index` wraps, so the visible
+    /// option buttons and the Suggest cycle share one list.
+    pub(crate) fn map_apply_pair(&mut self, index: usize) {
+        self.dk.pending_confirm = None;
+        let (title, before, after) = POINT_SUGGESTIONS[index % POINT_SUGGESTIONS.len()];
         let niche = self.settings.focus.trim();
         let niche = if niche.is_empty() { "your niche" } else { niche };
         self.dk.map.point_a = before.replace("{niche}", niche);
         self.dk.map.point_b = after.replace("{niche}", niche);
         self.save_map();
-        let n = self.dk.suggest_index % POINT_SUGGESTIONS.len();
-        self.dk.note = format!(
-            "Suggestion {} of {} — click Suggest again for another, or edit the words.",
-            n + 1,
-            POINT_SUGGESTIONS.len()
-        );
+        self.dk.note = format!("Applied \"{title}\" — edit the words freely.");
+    }
+
+    /// Rotate to the next pair, for the Suggest button.
+    pub(crate) fn map_suggest_points(&mut self) {
+        self.map_apply_pair(self.dk.suggest_index);
+        self.dk.suggest_index += 1;
     }
 
     // ── content map actions ────────────────────────────────────────────────
 
     fn map_add(&mut self, level: u8) {
+        self.dk.pending_confirm = None;
         let text = self.dk.input.clone();
         let pick = self.dk.pick;
         let result = match (level, pick.topic, pick.sub) {
@@ -340,11 +379,17 @@ impl TrendsDesk {
         };
         let flag = self.viral_for(post_id);
         let entry = VaultEntry::from_post(&post, flag.as_ref(), Self::now_unix());
+        if self.dk.vault.contains(&entry.id, &entry.url) {
+            self.action_note = "Already in Swipe file.".into();
+            self.dk.note = self.action_note.clone();
+            return;
+        }
         match self.dk.vault.add(entry) {
             Ok(count) => {
                 self.save_vault_file();
+                let count_str = super::xl_ignition_view::commas(count as u64);
                 self.action_note = format!(
-                    "Saved to the Viral Vault ({count}). Reasons are a quick local read; AI reasons is on the Vault tab."
+                    "Saved to Swipe file ({count_str}). Reasons are a quick local read; AI reasons is on the Swipe file tab."
                 );
             }
             Err(error) => self.action_note = error,
@@ -353,6 +398,8 @@ impl TrendsDesk {
     }
 
     pub(crate) fn load_starter_map(&mut self) {
+        self.dk.pending_confirm = None;
+        self.dk.expanded_subs.clear();
         self.dk.map = termy_x::trends_desk::starter_content_map(&self.settings.focus);
         self.dk.pick = MapPick {
             topic: Some(0),
@@ -361,6 +408,42 @@ impl TrendsDesk {
         self.save_map();
         self.dk.note =
             "Idea library loaded! Pick any idea and press 'Draft this' to open it in Write.".into();
+    }
+
+    pub(crate) fn clear_studio_stale_state(&mut self) {
+        self.studio.topic.clear();
+        self.studio.subtopic.clear();
+        self.studio.idea.clear();
+        self.studio.notes.clear();
+        self.studio.quote_url.clear();
+        self.studio.method = termy_x::trends_desk::PostMethod::Auto;
+        self.studio.hook_id = None;
+        self.studio.editor = termy_x::draft_edit::ReplyEditor::new("");
+        self.studio.variants.clear();
+        self.studio.active_variant = 0;
+        self.studio.media.clear();
+        self.studio.confirm_publish = false;
+        self.studio.published_url = None;
+    }
+
+    pub(crate) fn open_swipe_url(&mut self, url: &str) {
+        let trimmed = url.trim();
+        if !is_valid_http_url(trimmed) {
+            let msg = "No valid post link saved for this item.";
+            self.action_note = msg.into();
+            self.dk.note = msg.into();
+            return;
+        }
+        match webbrowser::open(trimmed) {
+            Ok(()) => {
+                self.action_note = "Opened in browser.".into();
+            }
+            Err(error) => {
+                let msg = format!("Could not open link: {error}");
+                self.action_note = msg.clone();
+                self.dk.note = msg;
+            }
+        }
     }
 
     fn ai_reasons(&mut self, id: String, cx: &mut Context<Self>) {
@@ -442,9 +525,9 @@ impl TrendsDesk {
                 .child(button(
                     SharedString::from(format!("desk-vault-save-{id}")),
                     if saved {
-                        "In Vault ✓"
+                        "In Swipe file ✓"
                     } else {
-                        "Save to Vault"
+                        "Save to Swipe file"
                     },
                     saved,
                     cx.listener(move |this, _, _, cx| {
@@ -514,3 +597,20 @@ mod view;
 
 #[path = "xl_playbook_view.rs"]
 mod playbook_view;
+
+#[cfg(test)]
+mod tests {
+    use super::is_valid_http_url;
+
+    #[test]
+    fn swipe_open_url_validation_rejects_empty_and_bad_schemes() {
+        assert!(is_valid_http_url("https://x.com/alice/status/123"));
+        assert!(is_valid_http_url("  http://example.com/post  "));
+        assert!(!is_valid_http_url(""));
+        assert!(!is_valid_http_url("   "));
+        assert!(!is_valid_http_url("x.com/alice/status/123"));
+        assert!(!is_valid_http_url("javascript:alert(1)"));
+        assert!(!is_valid_http_url("https://"));
+        assert!(!is_valid_http_url("https://x.com/has space"));
+    }
+}

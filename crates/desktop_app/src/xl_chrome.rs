@@ -1,18 +1,22 @@
 //! The dedicated desk Chrome.
 //!
-//! Trends Desk reads run in their own Chrome profile
+//! Ignition reads run in their own Chrome profile
 //! (`%LOCALAPPDATA%\Ignition\desk-chrome`), launched minimized and parked
-//! off-screen, so they never open, close, or focus anything in Jeremy's
+//! off-screen, so they never open, close, or focus anything in your
 //! everyday Chrome. On exit we kill only the instance we started.
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::time::Duration;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const PLACEHOLDER_MAX_BYTES: u64 = 64;
+const REAL_STORE_MIN_BYTES: u64 = 512;
+const SAME_PASS_WINDOW: Duration = Duration::from_secs(2);
 
 /// `%LOCALAPPDATA%\Ignition\desk-chrome` — the desk profile's user-data-dir.
 pub fn desk_chrome_dir() -> Option<PathBuf> {
@@ -22,56 +26,70 @@ pub fn desk_chrome_dir() -> Option<PathBuf> {
     Some(dir)
 }
 
-/// Carry a signed-in desk Chrome profile across the rename.
+/// Copy a signed-in desk Chrome profile forward into Ignition without moving,
+/// renaming, or deleting the legacy `Termy XL` folder.
 ///
 /// The profile holds the X sign-in the whole desk depends on, so this is a
-/// merge rather than a one-shot move: every file missing from the new
-/// location is copied from the old one. That makes it idempotent and
-/// self-healing — Chrome often holds `Cookies`, `Local State` and
-/// `Preferences` open, so a first pass can legitimately be partial, and the
-/// next launch finishes the job. The old folder is never deleted.
+/// safe copy merge rather than a move: every file missing from the new
+/// location is copied from the old one. Chrome often holds `Cookies`,
+/// `Local State` and `Preferences` open, so a first pass can legitimately be
+/// partial, and the next launch fills remaining gaps. Newer Ignition files and
+/// cookies are never overwritten by older Termy XL data.
 fn migrate_legacy_profile(legacy: &Path, dir: &Path) -> bool {
-    if !legacy.is_dir() {
+    if legacy == dir || !legacy.is_dir() {
         return false;
     }
-    if !dir.exists() {
-        if let Some(parent) = dir.parent()
-            && std::fs::create_dir_all(parent).is_err()
-        {
-            return false;
-        }
-        // A clean rename is instant and preserves everything; it only fails
-        // while Chrome is running, which is what the merge below handles.
-        if std::fs::rename(legacy, dir).is_ok() {
-            return true;
-        }
+    if let Some(parent) = dir.parent()
+        && std::fs::create_dir_all(parent).is_err()
+    {
+        return false;
     }
     let filled = copy_dir(legacy, dir).unwrap_or(0);
     filled > 0
 }
 
-/// Copy files that are missing or smaller at the destination. Returns how
-/// many were written. Locked files are skipped, not fatal: the next launch
-/// retries them once Chrome has let go.
-///
-/// Size matters, not just existence: an interrupted first pass can leave a
-/// freshly-created placeholder cookie store that exists but holds no login.
-/// Ignoring it is why a "successful" copy could still read as signed out.
+fn should_copy_profile_file(source: &Path, target: &Path) -> bool {
+    let Ok(src_meta) = std::fs::metadata(source) else {
+        return false;
+    };
+    let src_len = src_meta.len();
+    let Ok(dst_meta) = std::fs::metadata(target) else {
+        return true;
+    };
+    let dst_len = dst_meta.len();
+    if dst_len == 0 && src_len > 0 {
+        return true;
+    }
+    if dst_len >= src_len {
+        return false;
+    }
+    if let (Ok(src_mtime), Ok(dst_mtime)) = (src_meta.modified(), dst_meta.modified())
+        && let Ok(newer_by) = dst_mtime.duration_since(src_mtime)
+    {
+        return newer_by <= SAME_PASS_WINDOW
+            && dst_len < PLACEHOLDER_MAX_BYTES
+            && src_len >= REAL_STORE_MIN_BYTES;
+    }
+    true
+}
+
+/// Copy files that are missing or safe-to-heal placeholders at the destination.
+/// Returns how many were written. Locked files are skipped, not fatal: the next
+/// launch retries them once Chrome has let go.
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<usize> {
     let mut copied = 0usize;
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)?.flatten() {
+        if entry.file_type().is_ok_and(|ft| ft.is_symlink()) {
+            continue;
+        }
         let source = entry.path();
         let target = to.join(entry.file_name());
         if source.is_dir() {
             copied += copy_dir(&source, &target).unwrap_or(0);
             continue;
         }
-        let (src_len, dst_len) = (
-            std::fs::metadata(&source).map_or(0, |m| m.len()),
-            std::fs::metadata(&target).map_or(0, |m| m.len()),
-        );
-        if dst_len >= src_len && dst_len > 0 {
+        if !source.is_file() || !should_copy_profile_file(&source, &target) {
             continue;
         }
         if std::fs::copy(&source, &target).is_ok() {
@@ -110,7 +128,7 @@ pub fn find_chrome() -> Option<PathBuf> {
 
 /// Launch the desk Chrome hidden, minimized and off-screen. Returns the
 /// child so the caller can kill exactly this instance on exit. Best-effort:
-/// a missing Chrome returns `None` and the desk shows the setup prompt.
+/// a missing Chrome returns `None` and Ignition shows the setup prompt.
 pub fn launch_desk_chrome() -> Option<Child> {
     let dir = desk_chrome_dir()?;
     let exe = find_chrome()?;
@@ -156,11 +174,15 @@ mod tests {
         std::fs::write(legacy.join("Default").join("Cookies"), b"x login").unwrap();
         std::fs::write(legacy.join("Local State"), b"{}").unwrap();
 
-        assert!(migrate_legacy_profile(&legacy, &dir), "first launch moves it");
+        assert!(migrate_legacy_profile(&legacy, &dir), "first launch copies it");
         assert_eq!(
             std::fs::read(dir.join("Default").join("Cookies")).unwrap(),
             b"x login",
             "the X sign-in comes along"
+        );
+        assert!(
+            legacy.join("Default").join("Cookies").is_file(),
+            "legacy profile must be copied, never moved or deleted"
         );
         assert!(
             profile_has_signin(&dir),
@@ -233,6 +255,37 @@ mod tests {
             real,
             "the real cookie store wins over a placeholder"
         );
+    }
+
+    #[test]
+    fn newer_ignition_cookies_are_never_overwritten_by_older_legacy_cookies() {
+        let base = tempfile::tempdir().unwrap();
+        let legacy = base.path().join("Termy XL").join("desk-chrome");
+        let dir = base.path().join("Ignition").join("desk-chrome");
+        std::fs::create_dir_all(legacy.join("Default").join("Network")).unwrap();
+        std::fs::create_dir_all(dir.join("Default").join("Network")).unwrap();
+
+        let legacy_cookies = legacy.join("Default").join("Network").join("Cookies");
+        let dir_cookies = dir.join("Default").join("Network").join("Cookies");
+        let older_bloated = vec![3u8; 8192];
+        let newer_clean = vec![9u8; 1024];
+
+        std::fs::write(&legacy_cookies, &older_bloated).unwrap();
+        let older_time = std::time::SystemTime::now() - Duration::from_secs(120);
+        std::fs::File::options()
+            .write(true)
+            .open(&legacy_cookies)
+            .unwrap()
+            .set_modified(older_time)
+            .unwrap();
+
+        std::fs::write(&dir_cookies, &newer_clean).unwrap();
+
+        assert!(
+            !migrate_legacy_profile(&legacy, &dir),
+            "newer Ignition cookies must not be overwritten"
+        );
+        assert_eq!(std::fs::read(&dir_cookies).unwrap(), newer_clean);
     }
 
     #[test]

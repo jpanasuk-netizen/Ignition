@@ -36,6 +36,8 @@ pub fn is_termy_x_title(title: &str) -> bool {
     let lower = title.to_ascii_lowercase();
     if lower.contains("ignition")
         || lower.contains("termy xl")
+        || lower.contains("termy-xl")
+        || lower.contains("termy_xl")
         || lower.contains("trends_desk")
     {
         return false;
@@ -176,16 +178,24 @@ pub struct SeenWindow {
     pub minimized: bool,
 }
 
+pub(super) fn is_own_process_image(path: &str) -> bool {
+    let lower = path.replace('/', "\\").to_ascii_lowercase();
+    let name = lower.rsplit('\\').next().unwrap_or(&lower);
+    name.contains("trends_desk")
+        || name.contains("ignition")
+        || name.contains("termy-xl")
+        || name.contains("termy_xl")
+        || name.contains("termy xl")
+}
+
 /// Termy X is the process image first, the window title only as a fallback.
-/// Our own process (`ignition.exe`, formerly `trends_desk.exe`) is never the
-/// host.
+/// Our own process (`ignition.exe`, formerly `trends_desk.exe` / `termy-xl`)
+/// is never the host.
 pub fn pick_termy_host(windows: &[SeenWindow]) -> Option<SeenWindow> {
     windows
         .iter()
         .find(|window| {
-            let image = window.image.to_ascii_lowercase();
-            !image.contains("trends_desk")
-                && !image.contains("ignition")
+            !is_own_process_image(&window.image)
                 && (super::is_termy_x_image(&window.image) || is_termy_x_title(&window.title))
         })
         .cloned()
@@ -387,11 +397,53 @@ mod tests {
         assert!(log.contains("termy-0e0aff49.exe"));
     }
 
+    #[test]
     fn title_match_skips_termy_xl() {
         assert!(is_termy_x_title("Termy"));
         assert!(is_termy_x_title("Termy "));
+        assert!(is_termy_x_title(r"C:\Windows\System32\cmd.exe - Termy"));
         assert!(!is_termy_x_title("Ignition"));
         assert!(!is_termy_x_title("Ignition — Trends"));
+        assert!(!is_termy_x_title("Termy XL"));
+        assert!(!is_termy_x_title("termy-xl"));
+        assert!(!is_termy_x_title("Termy - Termy-XL"));
+    }
+
+    #[test]
+    fn own_image_and_host_filter_never_pick_ignition_or_termy_xl() {
+        assert!(!super::super::is_termy_x_image(
+            r"C:\Users\j\AppData\Local\Ignition\ignition.exe"
+        ));
+        assert!(!super::super::is_termy_x_image(
+            r"C:\Users\j\AppData\Local\Ignition\termy-xl.exe"
+        ));
+        assert!(!super::super::is_termy_x_image(
+            r"C:\Users\j\AppData\Local\Ignition\trends_desk.exe"
+        ));
+        assert!(super::super::is_termy_x_image(
+            r"C:\Users\j\AppData\Local\termyx-app\termy-0e0aff49.exe"
+        ));
+        let own_only = [
+            SeenWindow {
+                title: "Termy".into(),
+                image: r"C:\Users\j\AppData\Local\Ignition\ignition.exe".into(),
+                rect: host(),
+                minimized: false,
+            },
+            SeenWindow {
+                title: "Termy".into(),
+                image: r"D:\target\release\termy-xl.exe".into(),
+                rect: host(),
+                minimized: false,
+            },
+            SeenWindow {
+                title: "Termy-XL".into(),
+                image: String::new(),
+                rect: host(),
+                minimized: false,
+            },
+        ];
+        assert!(pick_termy_host(&own_only).is_none());
     }
 
     #[test]

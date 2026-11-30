@@ -5,11 +5,11 @@ use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, Styled,
     div, px, rgb,
 };
-use termy_x::trends_desk::{BRAND_PLAYBOOK, playbook_status_line};
+use termy_x::trends_desk::{BRAND_PLAYBOOK, PlaybookProgress, playbook_status_line};
 
 use super::super::design::*;
 use super::super::{TrendsDesk, button};
-use super::{heading, muted, panel};
+use super::{LoopConfirm, heading, muted, panel};
 
 impl TrendsDesk {
     pub(crate) fn playbook_view(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -58,9 +58,9 @@ impl TrendsDesk {
                                         .text_color(rgb(if complete { AC_OK } else { AC_CYAN }))
                                         .child(format!(
                                             "{} {} {}. {}",
-                                            if complete { "âœ“" } else { "â—‹" },
+                                            if complete { "✓" } else { "○" },
                                             step.index,
-                                            if open { "â–¾" } else { "â–¸" },
+                                            if open { "▾" } else { "▸" },
                                             step.title
                                         )),
                                 )
@@ -90,6 +90,7 @@ impl TrendsDesk {
                             .on_mouse_down(
                                 gpui_kit::MouseButton::Left,
                                 cx.listener(move |this, _, _, cx| {
+                                    this.dk.pending_confirm = None;
                                     this.dk.playbook.toggle(step_id, action_index);
                                     this.save_playbook_file();
                                     cx.notify();
@@ -99,14 +100,14 @@ impl TrendsDesk {
                                 div()
                                     .text_size(px(13.0))
                                     .text_color(rgb(if checked { AC_OK } else { TX_SECONDARY }))
-                                    .child(if checked { "â˜‘" } else { "â˜" }),
+                                    .child(if checked { "☑" } else { "☐" }),
                             )
                             .child(
                                 div()
                                     .text_size(px(13.0))
                                     .whitespace_normal()
                                     .text_color(rgb(if checked { TX_SECONDARY } else { TX_PRIMARY }))
-                                    .child(action.to_string()),
+                                    .child((*action).to_string()),
                             ),
                     );
                 }
@@ -123,9 +124,11 @@ impl TrendsDesk {
                 );
                 card = card.child(button(
                     SharedString::from(format!("desk-playbook-studio-{step_id}")),
-                    "Write post from this step â†’",
+                    "Write post from this step →",
                     false,
                     cx.listener(move |this, _, _, cx| {
+                        this.dk.pending_confirm = None;
+                        this.clear_studio_stale_state();
                         this.open_studio_from_playbook(step_id, step_title, step_summary, cx);
                     }),
                 ));
@@ -133,11 +136,13 @@ impl TrendsDesk {
             cards = cards.child(card);
         }
         let all_open = self.dk.open_all_steps;
+        let all_done = progress.total_done() == PlaybookProgress::total_actions();
+        let confirm_reset = self.dk.pending_confirm == Some(LoopConfirm::ResetPlaybook);
         div()
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(heading("Playbook Â· Build a personal brand from zero"))
+            .child(heading("Playbook · Build a personal brand from zero"))
             .child(muted(
                 "Ben Chan's 9 steps. Open a step and tick the actions you've done. Saved in the Ignition data folder only.",
             ))
@@ -145,6 +150,7 @@ impl TrendsDesk {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .flex_row()
                     .gap(px(8.0))
                     .child(button(
@@ -164,17 +170,52 @@ impl TrendsDesk {
                         }),
                     ))
                     .child(button(
-                        "desk-playbook-reset",
-                        "Reset progress",
-                        false,
+                        "desk-playbook-mark-all",
+                        "Mark all done",
+                        all_done,
                         cx.listener(|this, _, _, cx| {
-                            this.dk.playbook =
-                                termy_x::trends_desk::PlaybookProgress::default();
+                            this.dk.pending_confirm = None;
+                            this.dk.playbook.mark_all_done();
                             this.save_playbook_file();
-                            this.dk.note = "Playbook progress reset.".into();
+                            this.dk.note = "All playbook actions marked done.".into();
                             cx.notify();
                         }),
-                    )),
+                    ))
+                    .child(button(
+                        "desk-playbook-reset",
+                        if confirm_reset {
+                            "Confirm Reset?"
+                        } else {
+                            "Reset progress"
+                        },
+                        confirm_reset,
+                        cx.listener(|this, _, _, cx| {
+                            if this.dk.pending_confirm == Some(LoopConfirm::ResetPlaybook) {
+                                this.dk.pending_confirm = None;
+                                this.dk.playbook = PlaybookProgress::default();
+                                this.save_playbook_file();
+                                this.dk.note = "Playbook progress reset.".into();
+                            } else {
+                                this.dk.pending_confirm = Some(LoopConfirm::ResetPlaybook);
+                                this.dk.note =
+                                    "Click 'Confirm Reset?' again to wipe your playbook progress."
+                                        .into();
+                            }
+                            cx.notify();
+                        }),
+                    ))
+                    .children(confirm_reset.then(|| {
+                        button(
+                            "desk-playbook-reset-cancel",
+                            "Cancel",
+                            false,
+                            cx.listener(|this, _, _, cx| {
+                                this.dk.pending_confirm = None;
+                                this.dk.note = "Reset cancelled.".into();
+                                cx.notify();
+                            }),
+                        )
+                    })),
             )
             .children((!self.dk.note.is_empty()).then(|| {
                 div()

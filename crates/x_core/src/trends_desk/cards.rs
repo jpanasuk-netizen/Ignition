@@ -470,6 +470,9 @@ pub(crate) fn reply_is_status(text: &str) -> bool {
         || trimmed.starts_with("Grok ·")
         || trimmed.starts_with("Muse ")
         || trimmed.starts_with("Agy ")
+        || trimmed.starts_with("cmcd ·")
+        || trimmed.starts_with("cmcd CLI")
+        || trimmed.starts_with("cmcd did not")
 }
 
 /// A finished take replaces Drafting…. Errors stay out of the reply.
@@ -704,6 +707,8 @@ pub enum TakeProvider {
 }
 
 impl TakeProvider {
+    pub const PICKER: [Self; 4] = [Self::Cmcd, Self::Agy, Self::Muse, Self::Grok];
+
     pub fn parse(value: &str) -> Self {
         match value.trim().to_ascii_lowercase().as_str() {
             "treg" => Self::Treg,
@@ -712,21 +717,19 @@ impl TakeProvider {
             "vyce" | "vyce-direct" => Self::Vyce,
             "muse" => Self::Muse,
             "agy" | "antigravity" => Self::Agy,
-            "cmcd" | "commandcode" | "command-code" => Self::Cmcd,
+            "cmcd" | "commandcode" | "command-code" | "cmdc" => Self::Cmcd,
             "custom" => Self::Custom,
-            _ => Self::Free,
+            _ => Self::Cmcd,
         }
     }
 
     pub fn caption(self) -> &'static str {
         match self {
-            Self::Treg => "Provider · Treg",
-            Self::Free => "Provider · Free",
             Self::Grok => "Provider · Grok",
             Self::Muse => "Provider · Muse",
-            // Vyce and Hermes were retired from the picker; they read as Agy.
-            Self::Cmcd => "Provider · cmcd",
-            _ => "Provider · Agy",
+            Self::Agy => "Provider · Agy",
+            // Retired providers resolve to cmcd.
+            _ => "Provider · cmcd",
         }
     }
 
