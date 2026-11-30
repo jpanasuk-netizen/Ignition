@@ -1,11 +1,12 @@
-//! The Content Map and Viral Vault tabs.
+//! The Ideas (Content Map) and Swipe file tabs.
 
 use gpui_kit::{Context, IntoElement, ParentElement, SharedString, Styled, div, px, rgb};
-use termy_x::trends_desk::{MapPick, VIRAL_MULTIPLE, map_status_line, vault_status_line};
+use termy_x::trends_desk::{MapPick, VIRAL_MULTIPLE, VaultEntry, vault_status_line};
 
 use super::super::design::*;
+use super::super::xl_ignition_view::commas;
 use super::super::{Field, TrendsDesk, button};
-use super::{clip, heading, muted, panel};
+use super::{LoopConfirm, clip, heading, muted, panel};
 
 impl TrendsDesk {
     pub(crate) fn content_map_view(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -79,6 +80,17 @@ impl TrendsDesk {
         for (t, topic) in map.topics.iter().enumerate() {
             topics = topics.child(self.topic_card(t, topic, pick, cx));
         }
+        let empty_map = map.topics.is_empty();
+        let confirm_reload = self.dk.pending_confirm == Some(LoopConfirm::ReloadStarterMap);
+        let subs: usize = map.topics.iter().map(|topic| topic.subtopics.len()).sum();
+        let done = map.checklist().iter().filter(|(_, ok)| *ok).count();
+        let map_status = format!(
+            "{} topics · {} subtopics · {} ideas · {done}/5 map steps done · {} tagged drafts",
+            commas(map.topics.len() as u64),
+            commas(subs as u64),
+            commas(map.idea_count() as u64),
+            commas(map.tags.len() as u64),
+        );
         div()
             .flex()
             .flex_col()
@@ -91,24 +103,54 @@ impl TrendsDesk {
                     .justify_between()
                     .gap(px(8.0))
                     .child(heading("Ideas"))
-                    .child(button(
-                        "desk-map-starter",
-                        if map.topics.is_empty() {
-                            "Load the idea library"
-                        } else {
-                            "Reload the idea library"
-                        },
-                        map.topics.is_empty(),
-                        cx.listener(|this, _, _, cx| {
-                            this.load_starter_map();
-                            cx.notify();
-                        }),
-                    )),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(6.0))
+                            .child(button(
+                                "desk-map-starter",
+                                if empty_map {
+                                    "Load the idea library"
+                                } else if confirm_reload {
+                                    "Confirm Reload?"
+                                } else {
+                                    "Reload the idea library"
+                                },
+                                empty_map || confirm_reload,
+                                cx.listener(|this, _, _, cx| {
+                                    if this.dk.map.topics.is_empty()
+                                        || this.dk.pending_confirm
+                                            == Some(LoopConfirm::ReloadStarterMap)
+                                    {
+                                        this.dk.pending_confirm = None;
+                                        this.load_starter_map();
+                                    } else {
+                                        this.dk.pending_confirm =
+                                            Some(LoopConfirm::ReloadStarterMap);
+                                        this.dk.note = "Reloading replaces your current topics and ideas. Click 'Confirm Reload?' to continue.".into();
+                                    }
+                                    cx.notify();
+                                }),
+                            ))
+                            .children((!empty_map && confirm_reload).then(|| {
+                                button(
+                                    "desk-map-starter-cancel",
+                                    "Cancel",
+                                    false,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.dk.pending_confirm = None;
+                                        this.dk.note = "Reload cancelled.".into();
+                                        cx.notify();
+                                    }),
+                                )
+                            })),
+                    ),
             )
             .child(muted(
                 "Pick any idea and press 'Draft this' — it opens in Write, ready to go. The library has 22 topics and hundreds of ideas, matched to the niche in your Settings. Reload it any time; reloading replaces the list below.",
             ))
-            .child(muted(map_status_line(map)))
+            .child(muted(map_status))
             .children((!self.dk.note.is_empty()).then(|| {
                 div()
                     .text_size(px(13.0))
@@ -174,6 +216,8 @@ impl TrendsDesk {
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let picked_topic = pick.topic == Some(t);
+        let confirm_topic = self.dk.pending_confirm == Some(LoopConfirm::RemoveTopic(t));
+        let topic_name = topic.name.clone();
         let mut card = panel()
             .w(px(420.0))
             .border_color(rgb(if picked_topic { AC_PINK } else { BD_FOCUS }))
@@ -184,7 +228,11 @@ impl TrendsDesk {
                     .gap(px(6.0))
                     .child(button(
                         SharedString::from(format!("desk-map-topic-{t}")),
-                        format!("{} · {} subtopics", topic.name, topic.subtopics.len()),
+                        format!(
+                            "{} · {} subtopics",
+                            topic.name,
+                            commas(topic.subtopics.len() as u64)
+                        ),
                         picked_topic && pick.sub.is_none(),
                         cx.listener(move |this, _, _, cx| {
                             this.dk.pick = MapPick {
@@ -196,19 +244,46 @@ impl TrendsDesk {
                     ))
                     .child(button(
                         SharedString::from(format!("desk-map-topic-del-{t}")),
-                        "Remove",
-                        false,
+                        if confirm_topic {
+                            "Confirm Remove?"
+                        } else {
+                            "Remove"
+                        },
+                        confirm_topic,
                         cx.listener(move |this, _, _, cx| {
-                            this.dk.map.remove_topic(t);
-                            this.dk.pick = MapPick::default();
-                            this.dk.note = "Topic removed.".into();
-                            this.save_map();
+                            if this.dk.pending_confirm == Some(LoopConfirm::RemoveTopic(t)) {
+                                this.dk.pending_confirm = None;
+                                this.dk.map.remove_topic(t);
+                                this.dk.pick = MapPick::default();
+                                this.dk.expanded_subs.clear();
+                                this.dk.note = "Topic removed.".into();
+                                this.save_map();
+                            } else {
+                                this.dk.pending_confirm = Some(LoopConfirm::RemoveTopic(t));
+                                this.dk.note = format!(
+                                    "Click 'Confirm Remove?' again to delete topic \"{topic_name}\"."
+                                );
+                            }
                             cx.notify();
                         }),
-                    )),
+                    ))
+                    .children(confirm_topic.then(|| {
+                        button(
+                            SharedString::from(format!("desk-map-topic-cancel-{t}")),
+                            "Cancel",
+                            false,
+                            cx.listener(|this, _, _, cx| {
+                                this.dk.pending_confirm = None;
+                                this.dk.note = "Removal cancelled.".into();
+                                cx.notify();
+                            }),
+                        )
+                    })),
             );
         for (s, sub) in topic.subtopics.iter().enumerate() {
             let picked = picked_topic && pick.sub == Some(s);
+            let confirm_sub = self.dk.pending_confirm == Some(LoopConfirm::RemoveSubtopic(t, s));
+            let sub_name = sub.name.clone();
             let path = format!("{} › {}", topic.name, sub.name);
             let tagged = self.dk.map.tag_count(&path);
             let mut block = div()
@@ -226,7 +301,12 @@ impl TrendsDesk {
                         .gap(px(6.0))
                         .child(button(
                             SharedString::from(format!("desk-map-sub-{t}-{s}")),
-                            format!("{} · {} ideas · {tagged} drafts", sub.name, sub.ideas.len()),
+                            format!(
+                                "{} · {} ideas · {} drafts",
+                                sub.name,
+                                commas(sub.ideas.len() as u64),
+                                commas(tagged as u64)
+                            ),
                             picked,
                             cx.listener(move |this, _, _, cx| {
                                 this.dk.pick = MapPick {
@@ -238,18 +318,46 @@ impl TrendsDesk {
                         ))
                         .child(button(
                             SharedString::from(format!("desk-map-sub-del-{t}-{s}")),
-                            "Remove",
-                            false,
+                            if confirm_sub {
+                                "Confirm Remove?"
+                            } else {
+                                "Remove"
+                            },
+                            confirm_sub,
                             cx.listener(move |this, _, _, cx| {
-                                this.dk.map.remove_subtopic(t, s);
-                                this.dk.pick = MapPick {
-                                    topic: Some(t),
-                                    sub: None,
-                                };
-                                this.save_map();
+                                if this.dk.pending_confirm == Some(LoopConfirm::RemoveSubtopic(t, s))
+                                {
+                                    this.dk.pending_confirm = None;
+                                    this.dk.map.remove_subtopic(t, s);
+                                    this.dk.pick = MapPick {
+                                        topic: Some(t),
+                                        sub: None,
+                                    };
+                                    this.dk.expanded_subs.retain(|&(et, _)| et != t);
+                                    this.dk.note = "Subtopic removed.".into();
+                                    this.save_map();
+                                } else {
+                                    this.dk.pending_confirm =
+                                        Some(LoopConfirm::RemoveSubtopic(t, s));
+                                    this.dk.note = format!(
+                                        "Click 'Confirm Remove?' again to delete subtopic \"{sub_name}\"."
+                                    );
+                                }
                                 cx.notify();
                             }),
-                        )),
+                        ))
+                        .children(confirm_sub.then(|| {
+                            button(
+                                SharedString::from(format!("desk-map-sub-cancel-{t}-{s}")),
+                                "Cancel",
+                                false,
+                                cx.listener(|this, _, _, cx| {
+                                    this.dk.pending_confirm = None;
+                                    this.dk.note = "Removal cancelled.".into();
+                                    cx.notify();
+                                }),
+                            )
+                        })),
                 );
             // Six at a time: the full library is ~24 ideas per subtopic, and
             // re-rendering all of them per keystroke in Point A/B is what
@@ -263,6 +371,8 @@ impl TrendsDesk {
             };
             for (i, idea) in sub.ideas.iter().take(shown).enumerate() {
                 let drafted = idea.draft_id.is_some();
+                let confirm_idea =
+                    self.dk.pending_confirm == Some(LoopConfirm::RemoveIdea(t, s, i));
                 block = block.child(
                     div()
                         .flex()
@@ -281,6 +391,8 @@ impl TrendsDesk {
                             "Draft this →",
                             true,
                             cx.listener(move |this, _, _, cx| {
+                                this.dk.pending_confirm = None;
+                                this.clear_studio_stale_state();
                                 this.open_studio_from_idea(t, s, i, cx);
                             }),
                         ))
@@ -295,14 +407,37 @@ impl TrendsDesk {
                         ))
                         .child(button(
                             SharedString::from(format!("desk-map-idea-del-{t}-{s}-{i}")),
-                            "×",
-                            false,
+                            if confirm_idea { "Confirm?" } else { "×" },
+                            confirm_idea,
                             cx.listener(move |this, _, _, cx| {
-                                this.dk.map.remove_idea(t, s, i);
-                                this.save_map();
+                                if this.dk.pending_confirm
+                                    == Some(LoopConfirm::RemoveIdea(t, s, i))
+                                {
+                                    this.dk.pending_confirm = None;
+                                    this.dk.map.remove_idea(t, s, i);
+                                    this.dk.note = "Idea removed.".into();
+                                    this.save_map();
+                                } else {
+                                    this.dk.pending_confirm =
+                                        Some(LoopConfirm::RemoveIdea(t, s, i));
+                                    this.dk.note =
+                                        "Click 'Confirm?' again to delete this idea.".into();
+                                }
                                 cx.notify();
                             }),
-                        )),
+                        ))
+                        .children(confirm_idea.then(|| {
+                            button(
+                                SharedString::from(format!("desk-map-idea-cancel-{t}-{s}-{i}")),
+                                "Cancel",
+                                false,
+                                cx.listener(|this, _, _, cx| {
+                                    this.dk.pending_confirm = None;
+                                    this.dk.note = "Removal cancelled.".into();
+                                    cx.notify();
+                                }),
+                            )
+                        })),
                 );
             }
             if sub.ideas.len() > VISIBLE_IDEAS {
@@ -312,7 +447,7 @@ impl TrendsDesk {
                     if expanded {
                         "Show fewer".to_string()
                     } else {
-                        format!("Show all {} ideas", sub.ideas.len())
+                        format!("Show all {} ideas", commas(sub.ideas.len() as u64))
                     },
                     expanded,
                     cx.listener(move |this, _, _, cx| {
@@ -333,7 +468,7 @@ impl TrendsDesk {
         let all = vault
             .entries
             .iter()
-            .map(termy_x::trends_desk::VaultEntry::copy_text)
+            .map(VaultEntry::copy_text)
             .collect::<Vec<_>>()
             .join("\n");
         let mut flagged = div().flex().flex_row().flex_wrap().gap(px(10.0));
@@ -347,7 +482,23 @@ impl TrendsDesk {
             let id = post.id.clone();
             let url = post.url.clone();
             let saved = vault.contains(&post.id, &post.url);
-            let remix_post = (*post).clone();
+            let remix_entry = VaultEntry::from_post(post, Some(flag), 0);
+            let metrics = if post.views > 0 {
+                format!(
+                    "{} likes · {} reposts · {} replies · {} views",
+                    commas(post.likes),
+                    commas(post.reposts),
+                    commas(post.replies),
+                    commas(post.views)
+                )
+            } else {
+                format!(
+                    "{} likes · {} reposts · {} replies",
+                    commas(post.likes),
+                    commas(post.reposts),
+                    commas(post.replies)
+                )
+            };
             flagged = flagged.child(
                 panel()
                     .w(px(400.0))
@@ -367,17 +518,19 @@ impl TrendsDesk {
                             .whitespace_normal()
                             .child(clip(&post.text, 220)),
                     )
+                    .child(muted(metrics))
                     .child(muted(flag.label(&post.author)))
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .gap(px(6.0))
                             .child(button(
                                 SharedString::from(format!("desk-vault-flag-save-{id}")),
                                 if saved {
-                                    "In Vault ✓"
+                                    "In Swipe file ✓"
                                 } else {
-                                    "Save to Vault"
+                                    "Save to Swipe file"
                                 },
                                 saved,
                                 cx.listener(move |this, _, _, cx| {
@@ -392,8 +545,7 @@ impl TrendsDesk {
                                 "Open",
                                 false,
                                 cx.listener(move |this, _, _, cx| {
-                                    let _ = webbrowser::open(&url);
-                                    this.action_note = "Opened in browser.".into();
+                                    this.open_swipe_url(&url);
                                     cx.notify();
                                 }),
                             ))
@@ -402,7 +554,9 @@ impl TrendsDesk {
                                 "Remix in Studio",
                                 false,
                                 cx.listener(move |this, _, _, cx| {
-                                    this.open_studio_from_post(&remix_post, false, "", cx);
+                                    this.dk.pending_confirm = None;
+                                    this.clear_studio_stale_state();
+                                    this.open_studio_remix_vault(&remix_entry, cx);
                                 }),
                             )),
                     ),
@@ -421,7 +575,7 @@ impl TrendsDesk {
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(heading("Viral Vault · Dan Koe step 2"))
+            .child(heading("Swipe file"))
             .child(muted(format!(
                 "Posts that got {VIRAL_MULTIPLE:.0}x+ their author's usual engagement (likes + 2×reposts + replies against the median of that author's other posts this desk has seen; the column's median when there are fewer than 2). Save 20-30, then study why each one worked."
             )))
@@ -437,25 +591,35 @@ impl TrendsDesk {
                 "Copy all",
                 false,
                 cx.listener(move |this, _, _, cx| {
-                    this.copy_text(&all, cx);
-                    this.action_note = termy_x::trends_desk::copied_mark().into();
+                    if all.trim().is_empty() {
+                        this.action_note = "Nothing saved in Swipe file to copy yet.".into();
+                    } else {
+                        this.copy_text(&all, cx);
+                        this.action_note = termy_x::trends_desk::copied_mark().into();
+                    }
                     cx.notify();
                 }),
             ))
-            .child(heading(&format!("Flagged on the desk now ({})", rows.len())))
+            .child(heading(&format!(
+                "Flagged on the desk now ({})",
+                commas(rows.len() as u64)
+            )))
             .child(flagged)
-            .child(heading(&format!("Saved ({})", vault.entries.len())))
+            .child(heading(&format!(
+                "Saved ({})",
+                commas(vault.entries.len() as u64)
+            )))
             .child(saved)
             .into_any_element()
     }
 
-    fn vault_card(
-        &self,
-        entry: &termy_x::trends_desk::VaultEntry,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
+    fn vault_card(&self, entry: &VaultEntry, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let id = entry.id.clone();
         let busy = self.dk.busy.contains(&entry.id);
+        let confirm_remove = matches!(
+            &self.dk.pending_confirm,
+            Some(LoopConfirm::RemoveVault(target)) if target == &entry.id
+        );
         let mut reasons = div().flex().flex_col().gap(px(2.0));
         for reason in &entry.reasons {
             reasons = reasons.child(
@@ -470,20 +634,27 @@ impl TrendsDesk {
         let ai_id = id.clone();
         let del_id = id.clone();
         let remix_entry = entry.clone();
+        let metrics = if entry.views > 0 {
+            format!(
+                "@{} · {} likes · {} reposts · {} replies · {} views",
+                entry.author.trim_start_matches('@'),
+                commas(entry.likes),
+                commas(entry.reposts),
+                commas(entry.replies),
+                commas(entry.views)
+            )
+        } else {
+            format!(
+                "@{} · {} likes · {} reposts · {} replies",
+                entry.author.trim_start_matches('@'),
+                commas(entry.likes),
+                commas(entry.reposts),
+                commas(entry.replies)
+            )
+        };
         panel()
             .w(px(460.0))
-            .child(
-                div()
-                    .text_size(px(13.0))
-                    .text_color(rgb(AC_CYAN))
-                    .child(format!(
-                        "@{} · {} likes · {} reposts · {} replies",
-                        entry.author.trim_start_matches('@'),
-                        entry.likes,
-                        entry.reposts,
-                        entry.replies
-                    )),
-            )
+            .child(div().text_size(px(13.0)).text_color(rgb(AC_CYAN)).child(metrics))
             .child(
                 div()
                     .text_size(px(13.0))
@@ -512,6 +683,8 @@ impl TrendsDesk {
                         "Remix in Studio",
                         false,
                         cx.listener(move |this, _, _, cx| {
+                            this.dk.pending_confirm = None;
+                            this.clear_studio_stale_state();
                             this.open_studio_remix_vault(&remix_entry, cx);
                         }),
                     ))
@@ -530,22 +703,47 @@ impl TrendsDesk {
                         "Open",
                         false,
                         cx.listener(move |this, _, _, cx| {
-                            let _ = webbrowser::open(&url);
-                            this.action_note = "Opened in browser.".into();
+                            this.open_swipe_url(&url);
                             cx.notify();
                         }),
                     ))
                     .child(button(
                         SharedString::from(format!("desk-vault-del-{id}")),
-                        "Remove",
-                        false,
+                        if confirm_remove {
+                            "Confirm Remove?"
+                        } else {
+                            "Remove"
+                        },
+                        confirm_remove,
                         cx.listener(move |this, _, _, cx| {
-                            this.dk.vault.remove(&del_id);
-                            this.save_vault_file();
-                            this.dk.note = "Removed from the vault.".into();
+                            if matches!(
+                                &this.dk.pending_confirm,
+                                Some(LoopConfirm::RemoveVault(target)) if target == &del_id
+                            ) {
+                                this.dk.pending_confirm = None;
+                                this.dk.vault.remove(&del_id);
+                                this.save_vault_file();
+                                this.dk.note = "Removed from Swipe file.".into();
+                            } else {
+                                this.dk.pending_confirm =
+                                    Some(LoopConfirm::RemoveVault(del_id.clone()));
+                                this.dk.note = "Click 'Confirm Remove?' again to delete this item from Swipe file.".into();
+                            }
                             cx.notify();
                         }),
-                    )),
+                    ))
+                    .children(confirm_remove.then(|| {
+                        button(
+                            SharedString::from(format!("desk-vault-cancel-{id}")),
+                            "Cancel",
+                            false,
+                            cx.listener(|this, _, _, cx| {
+                                this.dk.pending_confirm = None;
+                                this.dk.note = "Removal cancelled.".into();
+                                cx.notify();
+                            }),
+                        )
+                    })),
             )
             .into_any_element()
     }
