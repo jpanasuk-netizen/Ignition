@@ -78,7 +78,30 @@ impl TrendsDesk {
             ));
         }
         for (t, topic) in map.topics.iter().enumerate() {
-            topics = topics.child(self.topic_card(t, topic, pick, cx));
+            // Unpicked topics collapse to a one-line header: rebuilding 22
+            // full cards per keystroke in Point A/B is what made typing crawl.
+            if pick.topic == Some(t) {
+                topics = topics.child(self.topic_card(t, topic, pick, cx));
+            } else {
+                let ideas: usize = topic.subtopics.iter().map(|s| s.ideas.len()).sum();
+                topics = topics.child(button(
+                    SharedString::from(format!("desk-map-topic-open-{t}")),
+                    format!(
+                        "{} · {} subtopics · {} ideas — click to open",
+                        topic.name,
+                        topic.subtopics.len(),
+                        commas(ideas as u64)
+                    ),
+                    false,
+                    cx.listener(move |this, _, _, cx| {
+                        this.dk.pick = MapPick {
+                            topic: Some(t),
+                            sub: None,
+                        };
+                        cx.notify();
+                    }),
+                ));
+            }
         }
         let empty_map = map.topics.is_empty();
         let confirm_reload = self.dk.pending_confirm == Some(LoopConfirm::ReloadStarterMap);

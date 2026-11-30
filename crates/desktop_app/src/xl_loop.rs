@@ -48,6 +48,10 @@ pub(crate) struct LoopUi {
     /// re-rendering a thousand elements per keystroke.
     pub(crate) expanded_subs: HashSet<(usize, usize)>,
     suggest_index: usize,
+    /// Point A/B keystrokes mark the map dirty instead of writing ~200 KB of
+    /// JSON to disk per character; the blink loop flushes once typing pauses.
+    pub(crate) map_dirty: bool,
+    pub(crate) map_dirty_since: Option<std::time::Instant>,
     flags: RefCell<Option<FlagCache>>,
 }
 
@@ -201,9 +205,24 @@ impl TrendsDesk {
         }
     }
 
-    /// Point A and Point B save as you type.
+    /// Point A and Point B save as you type — but coalesced: each keystroke
+    /// only marks the map dirty, and the blink loop writes it once the
+    /// typing pauses. A disk flush per character was the lag.
     pub(crate) fn after_field_edit(&mut self, field: Field) {
         if matches!(field, Field::MapPointA | Field::MapPointB) {
+            self.dk.map_dirty = true;
+            if self.dk.map_dirty_since.is_none() {
+                self.dk.map_dirty_since = Some(std::time::Instant::now());
+            }
+        }
+    }
+
+    /// Write the map now if dirty keystrokes are pending. Called from the
+    /// blink loop once typing pauses, and on navigation.
+    pub(crate) fn flush_map_if_dirty(&mut self) {
+        if self.dk.map_dirty {
+            self.dk.map_dirty = false;
+            self.dk.map_dirty_since = None;
             self.save_map();
         }
     }

@@ -485,6 +485,14 @@ impl TrendsDesk {
                     .await;
                 let _ = this.update(cx, |desk, cx| {
                     let now = std::time::Instant::now();
+                    // Coalesced map saves: flush Point A/B keystrokes once
+                    // the typing pauses, never per character.
+                    let typing_map = desk.dk.map_dirty_since.is_some_and(|since| {
+                        now.duration_since(since) < std::time::Duration::from_millis(1200)
+                    });
+                    if desk.dk.map_dirty && !typing_map {
+                        desk.flush_map_if_dirty();
+                    }
                     if desk.studio.publishing {
                         desk.caret_blink_on = true;
                         cx.notify();
@@ -1392,6 +1400,8 @@ impl TrendsDesk {
     }
 
     pub(crate) fn nav(&mut self, nav: Nav, cx: &mut Context<Self>) {
+        // Leaving the Ideas tab flushes any pending Point A/B edits.
+        self.flush_map_if_dirty();
         if self.popout.as_ref().is_some_and(|pop| pop.open) {
             self.close_popout();
         }
