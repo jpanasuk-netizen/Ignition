@@ -668,6 +668,7 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
         event: &KeyDownEvent,
         cx: &mut Context<Self>,
     ) {
+        self.note_editor_typing();
         let mods = &event.keystroke.modifiers;
         let command = mods.control || mods.platform;
         if command && key == "a" {
@@ -1452,6 +1453,7 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
         event: &KeyDownEvent,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.note_editor_typing();
         if field == Field::StudioBody {
             self.studio_body_key(key, event, cx);
             return true;

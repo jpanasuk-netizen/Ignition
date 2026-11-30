@@ -152,6 +152,9 @@ pub struct TrendsDesk {
     pub(crate) reply_layout: termy_x::draft_edit::ReplyLayout,
     /// The blink phase every text editor paints its caret with.
     pub(crate) caret_blink_on: bool,
+    /// The last keystroke in any editor, so the caret stays solid while
+    /// typing instead of blinking off between characters.
+    pub(crate) last_editor_edit: Option<std::time::Instant>,
     pub(crate) provider_menu: bool,
     pub(crate) extra_models: Vec<(String, String)>,
     pub(crate) verify_line: String,
@@ -348,6 +351,7 @@ impl TrendsDesk {
             reply_drag: false,
             reply_layout: termy_x::draft_edit::ReplyLayout::default(),
             caret_blink_on: true,
+            last_editor_edit: None,
             provider_menu: false,
             extra_models: Vec::new(),
             verify_line: String::new(),
@@ -467,8 +471,10 @@ impl TrendsDesk {
         self.seed_agent_file();
     }
 
-    /// Flip the caret's blink phase while an editor is open. Repaints only
-    /// when it matters: no notify at all while no text field has focus.
+    /// Flip the caret's blink phase while an editor is open or a publish is
+    /// running. Typing holds the caret solid for a second — a caret that
+    /// blinks off between keystrokes reads as "not working". No notify at
+    /// all when nothing is active.
     fn spawn_blink(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
@@ -478,18 +484,34 @@ impl TrendsDesk {
                     ))
                     .await;
                 let _ = this.update(cx, |desk, cx| {
+                    let now = std::time::Instant::now();
+                    if desk.studio.publishing {
+                        desk.caret_blink_on = true;
+                        cx.notify();
+                        return;
+                    }
                     let editor_active = desk.field.is_some()
-                        || desk.popout.as_ref().is_some_and(|pop| pop.open)
-                        // A running publish needs its ticking status line.
-                        || desk.studio.publishing;
-                    if editor_active {
+                        || desk.popout.as_ref().is_some_and(|pop| pop.open);
+                    if !editor_active {
+                        return;
+                    }
+                    if crate::xl_reply_text::blink_should_toggle(desk.last_editor_edit, now) {
                         desk.caret_blink_on = !desk.caret_blink_on;
+                        cx.notify();
+                    } else if !desk.caret_blink_on {
+                        desk.caret_blink_on = true;
                         cx.notify();
                     }
                 });
             }
         })
         .detach();
+    }
+
+    /// Record a keystroke in any editor: the caret holds solid while typing.
+    pub(crate) fn note_editor_typing(&mut self) {
+        self.last_editor_edit = Some(std::time::Instant::now());
+        self.caret_blink_on = true;
     }
 
     /// Hourly metric capture plus a brief refresh, so "did it work" fills in

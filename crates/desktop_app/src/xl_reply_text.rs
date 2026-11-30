@@ -15,7 +15,7 @@ use gpui_kit::{
     Styled, TextAlign, TextRun, canvas, div, fill, point, px, rgb, size,
 };
 use termy_x::draft_edit::{
-    Motion, PaintedLine, ReplyLayout, grapheme_ranges, hard_lines, line_index, wrap_by_width,
+    Motion, PaintedLine, ReplyLayout, grapheme_ranges, hard_lines, wrap_by_width,
 };
 use termy_x::trends_desk::ReplyPhase;
 
@@ -40,15 +40,24 @@ struct ReplySnap {
     caret_on: bool,
 }
 
-/// The expensive half of a paint: per-grapheme widths from shaping every hard
-/// line, plus the soft wrap. Text and box width barely ever change, so the
-/// cache turns a caret blink or selection drag into a reuse instead of a full
-/// re-measure of every glyph.
+/// One wrapped row, fully shaped. Caching these is what makes repaints cheap:
+/// a caret blink or selection drag reuses the shaped text and only redraws
+/// the selection/caret quads on top.
+#[derive(Clone)]
+struct CachedRow {
+    start: usize,
+    end: usize,
+    shaped: Option<gpui_kit::ShapedLine>,
+    /// (byte offset within the text, x relative to the row's left edge).
+    stops: Vec<(usize, f32)>,
+}
+
+/// Everything a paint needs for a given (text, width): the shaped rows and
+/// the fallback advance. Shaping every row was the dominant per-frame cost.
 struct MeasureCache {
     key: u64,
     max_w: f32,
-    widths: Vec<f32>,
-    ranges: Vec<(usize, usize)>,
+    rows: Vec<CachedRow>,
     advance: f32,
 }
 
@@ -64,29 +73,35 @@ fn measure_key(text: &str, max_w: f32) -> u64 {
     hasher.finish()
 }
 
-/// Cached measurement for this text and width, if nothing changed since the
-/// last paint.
-fn cached_measure(text: &str, max_w: f32) -> Option<(Vec<f32>, Vec<(usize, usize)>, f32)> {
+/// A caret that blinks off mid-typing looks like the keystrokes are not
+/// landing. While the user is actively typing the caret stays solid; only
+/// after a second of stillness does the blink cycle resume.
+pub(crate) fn blink_should_toggle(
+    last_edit: Option<std::time::Instant>,
+    now: std::time::Instant,
+) -> bool {
+    const STILL: std::time::Duration = std::time::Duration::from_secs(1);
+    last_edit.is_none_or(|edit| now.duration_since(edit) >= STILL)
+}
+
+/// The cached shaped rows for this text and width, if nothing changed since
+/// the last paint.
+fn cached_rows(text: &str, max_w: f32) -> Option<(Vec<CachedRow>, f32)> {
     let key = measure_key(text, max_w);
     MEASURE.with(|slot| {
         let guard = slot.borrow();
         let cached = guard.as_ref()?;
-        if cached.key == key && cached.max_w == max_w {
-            Some((cached.widths.clone(), cached.ranges.clone(), cached.advance))
-        } else {
-            None
-        }
+        (cached.key == key && cached.max_w == max_w).then(|| (cached.rows.clone(), cached.advance))
     })
 }
 
-fn store_measure(text: &str, max_w: f32, widths: Vec<f32>, ranges: Vec<(usize, usize)>, advance: f32) {
+fn store_rows(text: &str, max_w: f32, rows: Vec<CachedRow>, advance: f32) {
     let key = measure_key(text, max_w);
     MEASURE.with(|slot| {
         *slot.borrow_mut() = Some(MeasureCache {
             key,
             max_w,
-            widths,
-            ranges,
+            rows,
             advance,
         });
     });
@@ -240,14 +255,14 @@ fn paint_reply(
     let selection_color = color(0x7af6ff, 0.35);
     let caret_color = color(0x7af6ff, 1.0);
 
-    // Measure each grapheme on its hard line — once. If the text and width
-    // are unchanged since the last paint (a caret blink, a selection drag),
-    // the cached widths and wrap are exact, and the whole shaping pass is
-    // skipped.
-    let graphemes = grapheme_ranges(text);
-    let (widths, ranges, advance) = if let Some(cached) = cached_measure(text, max_w) {
-        cached
+    // Shape once per (text, width). A blink, a selection drag, or any
+    // repaint with unchanged text reuses the shaped rows whole — the paint
+    // then only recomputes selection/caret quads, which is nearly free.
+    let (rows, advance) = if let Some((rows, advance)) = cached_rows(text, max_w) {
+        (rows, advance)
     } else {
+        let graphemes = grapheme_ranges(text);
+        // Measure each grapheme on its hard line.
         let mut widths = vec![0.0_f32; graphemes.len()];
         let mut k = 0usize;
         for (hs, he) in hard_lines(text) {
@@ -279,42 +294,75 @@ fn paint_reply(
             (measured / graphemes.len() as f32).max(1.0)
         };
         let ranges = wrap_by_width(text, &widths, max_w);
-        store_measure(text, max_w, widths.clone(), ranges.clone(), advance);
-        (widths, ranges, advance)
+        let mut rows = Vec::with_capacity(ranges.len());
+        for &(start, end) in &ranges {
+            let slice = text.get(start..end).unwrap_or("");
+            let shaped = (!slice.is_empty()).then(|| {
+                window.text_system().shape_line(
+                    slice.to_string().into(),
+                    px(REPLY_FONT),
+                    &run(slice.len(), &font, text_color),
+                    None,
+                )
+            });
+            let mut stops = vec![(start, 0.0_f32)];
+            if let Some(line) = &shaped {
+                for (_, ge) in grapheme_ranges(slice) {
+                    let x: f32 = line.x_for_index(ge).into();
+                    stops.push((start + ge, x));
+                }
+            }
+            rows.push(CachedRow {
+                start,
+                end,
+                shaped,
+                stops,
+            });
+        }
+        store_rows(text, max_w, rows.clone(), advance);
+        (rows, advance)
     };
-    let caret_row = line_index(&ranges, snap.caret);
+
+    // The row the caret sits on.
+    let caret_row = rows
+        .iter()
+        .position(|row| snap.caret >= row.start && snap.caret <= row.end)
+        .unwrap_or(rows.len().saturating_sub(1));
+
+    /// X on a row for a byte offset, from the row's cached stops.
+    fn x_at_row(row: &CachedRow, offset: usize) -> f32 {
+        let mut x = 0.0_f32;
+        for (stop_offset, stop_x) in &row.stops {
+            if *stop_offset <= offset {
+                x = *stop_x;
+            } else {
+                break;
+            }
+        }
+        x
+    }
 
     let mut quads = Vec::new();
     let mut glyphs = Vec::new();
-    let mut painted = Vec::with_capacity(ranges.len());
-    for (row, &(start, end)) in ranges.iter().enumerate() {
-        let line_top = top + row as f32 * REPLY_LINE;
-        let slice = text.get(start..end).unwrap_or("");
-        let shaped = (!slice.is_empty()).then(|| {
-            window.text_system().shape_line(
-                slice.to_string().into(),
-                px(REPLY_FONT),
-                &run(slice.len(), &font, text_color),
-                None,
-            )
-        });
-        let x_at = |offset: usize| -> f32 {
-            shaped.as_ref().map_or(0.0, |line| {
-                f32::from(line.x_for_index(offset.saturating_sub(start).min(slice.len())))
-            })
-        };
-        let mut stops = vec![(start, left)];
-        for (_, ge) in grapheme_ranges(slice) {
-            stops.push((start + ge, left + x_at(start + ge)));
-        }
+    let mut painted = Vec::with_capacity(rows.len());
+    for (row_index, row) in rows.iter().enumerate() {
+        let line_top = top + row_index as f32 * REPLY_LINE;
         if let Some((a, b)) = snap.selection {
-            let from = a.max(start);
-            let to = b.min(end);
+            let from = a.max(row.start);
+            let to = b.min(row.end);
             // A selection running past this row also covers the break.
-            let tail = if b > end { 5.0 } else { 0.0 };
-            if from < to || (tail > 0.0 && a <= end && b > end) {
-                let x0 = if from < to { x_at(from) } else { x_at(end) };
-                let x1 = if from < to { x_at(to) } else { x_at(end) } + tail;
+            let tail = if b > row.end { 5.0 } else { 0.0 };
+            if from < to || (tail > 0.0 && a <= row.end && b > row.end) {
+                let x0 = if from < to {
+                    x_at_row(row, from)
+                } else {
+                    x_at_row(row, row.end)
+                };
+                let x1 = (if from < to {
+                    x_at_row(row, to)
+                } else {
+                    x_at_row(row, row.end)
+                }) + tail;
                 quads.push(fill(
                     Bounds::from_corners(
                         point(px(left + x0), px(line_top + 1.0)),
@@ -324,8 +372,8 @@ fn paint_reply(
                 ));
             }
         }
-        if !snap.dim && snap.caret_on && snap.selection.is_none() && row == caret_row {
-            let caret_x = (left + x_at(snap.caret)).min(left + width - 2.0);
+        if !snap.dim && snap.caret_on && snap.selection.is_none() && row_index == caret_row {
+            let caret_x = (left + x_at_row(row, snap.caret)).min(left + width - 2.0);
             quads.push(fill(
                 Bounds::new(
                     point(px(caret_x), px(line_top + 3.0)),
@@ -337,12 +385,21 @@ fn paint_reply(
         painted.push(PaintedLine {
             top: line_top,
             bottom: line_top + REPLY_LINE,
-            stops,
+            stops: row
+                .stops
+                .iter()
+                .map(|(offset, x)| (*offset, left + x))
+                .collect(),
         });
-        if let Some(line) = shaped {
-            glyphs.push((point(px(left), px(line_top)), line));
+        if let Some(line) = &row.shaped {
+            glyphs.push((point(px(left), px(line_top)), line.clone()));
         }
     }
+
+    let ranges = rows
+        .iter()
+        .map(|row| (row.start, row.end))
+        .collect::<Vec<_>>();
 
     ReplyPaint {
         layout: ReplyLayout {
@@ -457,5 +514,32 @@ impl TrendsDesk {
         self.action_note = "Posting…".into();
         self.send_from_popout(cx);
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// A caret that blinks off between keystrokes looks like the keys are
+    /// not landing. Typing holds it solid; the cycle resumes after a second
+    /// of stillness.
+    #[test]
+    fn caret_holds_solid_while_typing_and_resumes_after_stillness() {
+        let start = Instant::now();
+        // No edit history: idle editor, blink freely.
+        assert!(blink_should_toggle(None, start));
+        // Typed just now: hold solid.
+        assert!(!blink_should_toggle(Some(start), start));
+        assert!(!blink_should_toggle(
+            Some(start),
+            start + Duration::from_millis(999)
+        ));
+        // A second of stillness: resume the cycle.
+        assert!(blink_should_toggle(
+            Some(start),
+            start + Duration::from_secs(1)
+        ));
     }
 }

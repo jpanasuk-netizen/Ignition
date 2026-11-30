@@ -387,6 +387,7 @@ impl TrendsDesk {
         event: &gpui_kit::KeyDownEvent,
         cx: &mut Context<Self>,
     ) {
+        self.note_editor_typing();
         let mods = &event.keystroke.modifiers;
         let command = mods.control || mods.platform;
         if self
