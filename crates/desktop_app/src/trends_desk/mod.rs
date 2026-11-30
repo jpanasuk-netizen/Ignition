@@ -172,6 +172,8 @@ pub struct TrendsDesk {
     /// The Ignition brief, computed off the UI thread and cached here.
     pub(crate) ignition: Option<termy_x::trends_desk::ignition::IgnitionBrief>,
     pub(crate) ignition_busy: bool,
+    /// The author's own voice and playbook, built off the UI thread.
+    pub(crate) voice_cache: xl_voice_cache::VoiceCache,
     pub(crate) hook_menu: bool,
     pub(crate) stream_take: String,
     pub(crate) more_take: bool,
@@ -367,6 +369,7 @@ impl TrendsDesk {
             hook_picks_for: String::new(),
             ignition: None,
             ignition_busy: false,
+            voice_cache: xl_voice_cache::VoiceCache::default(),
             hook_menu: false,
             stream_take: String::new(),
             more_take: false,
@@ -420,11 +423,14 @@ impl TrendsDesk {
                 .spawn(async move {
                     let now = termy_x::time::unix_now();
                     termy_x::trends_desk::ignition::capture(&root, now);
-                    termy_x::trends_desk::ignition::brief(&root, now)
+                    let brief = termy_x::trends_desk::ignition::brief(&root, now);
+                    let voice_cache = xl_voice_cache::load(&root);
+                    (brief, voice_cache)
                 })
                 .await;
             let _ = this.update(cx, |desk, cx| {
-                desk.ignition = Some(brief);
+                desk.ignition = Some(brief.0);
+                desk.voice_cache = brief.1;
                 desk.ignition_busy = false;
                 cx.notify();
             });
@@ -465,49 +471,6 @@ impl TrendsDesk {
         self.spawn_blink(cx);
         self.probe_hermes_models(cx);
         self.seed_agent_file();
-    }
-
-    /// Flip the caret's blink phase while an editor is open. Repaints only
-    /// when it matters: no notify at all while no text field has focus.
-    fn spawn_blink(&mut self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(
-                        crate::xl_reply_text::CARET_BLINK_MS,
-                    ))
-                    .await;
-                let _ = this.update(cx, |desk, cx| {
-                    let editor_active = desk.field.is_some()
-                        || desk.popout.as_ref().is_some_and(|pop| pop.open)
-                        // A running publish needs its ticking status line.
-                        || desk.studio.publishing;
-                    if editor_active {
-                        desk.caret_blink_on = !desk.caret_blink_on;
-                        cx.notify();
-                    }
-                });
-            }
-        })
-        .detach();
-    }
-
-    /// Hourly metric capture plus a brief refresh, so "did it work" fills in
-    /// while the window stays open. The first capture happens in
-    /// `refresh_ignition` on open.
-    fn spawn_ignition_capture(&mut self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_secs(60 * 60))
-                    .await;
-                let _ = this.update(cx, |desk, cx| {
-                    desk.refresh_ignition(cx);
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
     }
 
     fn fetch_empty_subjects(&mut self, cx: &mut Context<Self>) {
@@ -1561,4 +1524,12 @@ mod xl_loop;
 mod xl_media;
 #[path = "../xl_post_studio.rs"]
 mod xl_post_studio;
+#[path = "../xl_studio_text.rs"]
+mod xl_studio_text;
+#[path = "../xl_timers.rs"]
+mod xl_timers;
+#[path = "../xl_voice_cache.rs"]
+mod xl_voice_cache;
+#[path = "../xl_voice_chip.rs"]
+mod xl_voice_chip;
 pub(crate) use chrome::{HintView, button, page_button};

@@ -34,6 +34,7 @@ mod store;
 mod take_hist;
 mod take_steer;
 mod takes;
+pub mod voice;
 mod viral_hooks;
 
 pub use agents::{
@@ -71,9 +72,14 @@ pub use carousel::{
     handle_from_status, indicator, next_providers, run_take_fallback, slide,
 };
 pub use dankoe::*;
+pub use voice::{
+    MIN_SAMPLE, OpenerClass, OpenerShape, PlaybookEntry, PublishedPost, StyleScore, TraitLift,
+    VoiceProfile, build_profile, classify_opener, lift_for, load_or_build, playbook,
+    playbook_lines, published_posts, rebuild_and_save, score, with_voice, word_tokens,
+};
 pub use desk_cmd::{
     find_cached_post, list_drafts, queue_reply, save_draft, search_subject, takes_for_tweet,
-    topic_by_subject,
+    topic_by_subject, voice_json, voice_playbook_json, voice_refresh_json, voice_score_json,
 };
 pub use domain::{
     ChangeTag, ColumnView, DeskSettings, GPU_NOTE, IMAGE_QUOTE_NOTE, Nav, OutcomeKind, Phase,

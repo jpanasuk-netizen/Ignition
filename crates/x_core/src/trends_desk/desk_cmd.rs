@@ -94,6 +94,10 @@ pub fn takes_for_tweet(
         Err(error) => return fail(&error),
     };
     let provider = TakeProvider::parse(provider);
+    // Bind the author's own voice for this take so every reply prompt is
+    // steered by it. A no-op until the archive is usable.
+    let voice = super::voice::load_or_build(data_root);
+    let _voice = super::voice::bind_voice(&voice);
     let mut config = isolated_opencli_config(data_root);
     if config.take_provider.trim().is_empty()
         && let Ok(store) = DeskStore::open_isolated(data_root)
@@ -134,6 +138,53 @@ pub fn list_drafts(data_root: &Path) -> Value {
 
 pub fn save_draft(data_root: &Path, text: &str, tweet: Option<&str>) -> Value {
     queue_reply(data_root, tweet.unwrap_or(""), text)
+}
+
+/// The learned voice profile as JSON. Read-only, never posts.
+pub fn voice_json(data_root: &Path) -> Value {
+    let profile = super::voice::load_or_build(data_root);
+    json!({
+        "ok": true,
+        "posted": false,
+        "profile": profile,
+    })
+}
+
+/// Score one draft against the learned profile. Read-only, never posts.
+pub fn voice_score_json(data_root: &Path, text: &str) -> Value {
+    let profile = super::voice::load_or_build(data_root);
+    let score = super::voice::score(text, &profile);
+    json!({
+        "ok": true,
+        "posted": false,
+        "score": score,
+    })
+}
+
+/// The playbook findings as JSON. Read-only, never posts.
+pub fn voice_playbook_json(data_root: &Path) -> Value {
+    let entries = super::voice::playbook(&super::voice::published_posts(data_root));
+    json!({
+        "ok": true,
+        "posted": false,
+        "playbook": entries,
+    })
+}
+
+/// Rebuild voice.json and report the sample size. Read-only, never posts.
+pub fn voice_refresh_json(data_root: &Path) -> Value {
+    match super::voice::rebuild_and_save(data_root) {
+        Ok(sample_size) => json!({
+            "ok": true,
+            "posted": false,
+            "sample_size": sample_size,
+        }),
+        Err(error) => json!({
+            "ok": false,
+            "posted": false,
+            "error": error.to_string(),
+        }),
+    }
 }
 
 /// Write one reply into the Ignition draft file. Does not post.

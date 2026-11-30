@@ -288,6 +288,12 @@ pub fn reply_prompt(author: &str, tweet: &str, tone: &str) -> String {
     }
 }
 
+/// `reply_prompt` with the voice bound for this take thread, if any. Nothing
+/// changes when no usable profile is bound, so a fresh install is identical.
+pub fn reply_prompt_voiced(author: &str, tweet: &str, tone: &str) -> String {
+    super::voice::with_active_voice(reply_prompt(author, tweet, tone))
+}
+
 /// Word overlap. Above this, two replies are the same joke in different clothes.
 pub fn similarity(left: &str, right: &str) -> f64 {
     let a = words(left);
@@ -911,7 +917,7 @@ pub fn draft_hermes_variants(
     n: usize,
 ) -> (Vec<String>, String) {
     let n = n.clamp(1, 3);
-    let prompt = reply_prompt(author, tweet, tone);
+    let prompt = reply_prompt_voiced(author, tweet, tone);
     let secret = auth.key.clone();
     let result = super::retry::retry_result(|| match plan_hermes_draft(auth, &prompt) {
         Ok(request) => match http.request(request) {

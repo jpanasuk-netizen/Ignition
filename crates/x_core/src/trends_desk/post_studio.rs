@@ -5,6 +5,7 @@ use super::char_count;
 use super::dankoe::{ContentMap, HookCheck, MapSubtopic, MapTopic, hook_check};
 use super::growth::{SHORT_POST_WORDS, invites_an_answer, word_count};
 use super::viral_hooks::{VIRAL_HOOKS, ViralHook, hook_by_id, match_opening_hook};
+use super::voice::{VoiceProfile, with_voice};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PostMethod {
@@ -181,6 +182,22 @@ pub fn studio_post_prompt(req: &StudioRequest) -> String {
         context.join("\n"),
         method.label()
     )
+}
+
+/// `studio_post_prompt` with the author's own voice appended, when usable.
+pub fn studio_post_prompt_voiced(req: &StudioRequest, voice: &VoiceProfile) -> String {
+    with_voice(studio_post_prompt(req), voice)
+}
+
+/// `studio_sharpen_prompt` with the author's own voice appended, when usable.
+pub fn studio_sharpen_prompt_voiced(
+    draft: &str,
+    method: PostMethod,
+    is_thread: bool,
+    tone: &str,
+    voice: &VoiceProfile,
+) -> String {
+    with_voice(studio_sharpen_prompt(draft, method, is_thread, tone), voice)
 }
 
 pub fn studio_hooks_pack_prompt(req: &StudioRequest) -> String {
