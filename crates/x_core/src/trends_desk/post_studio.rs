@@ -272,9 +272,9 @@ pub fn studio_sharpen_prompt(
 /// Coding-agent CLIs answer a writing prompt with a plan ("I'll turn that into
 /// three posts and check each stays under 275 characters") and then stop,
 /// especially under a one-turn cap. That sentence must never become a draft.
-/// Also checks every part of a `---`-separated thread and rejects >400-char blocks,
+/// Checks every part of a `---`-separated thread and rejects >400-char blocks,
 /// refusal/question prefixes, API error payloads, and markdown code fences.
-fn is_narration_part(part: &str) -> bool {
+pub(crate) fn is_narration_part(part: &str) -> bool {
     let trimmed = part.trim();
     if trimmed.is_empty() {
         return false;
@@ -596,6 +596,66 @@ pub fn analyze_post_quality(text: &str, thread: bool) -> StudioQuality {
 /// of distinct ideas. Kept here as the public door the UI already calls.
 pub fn starter_content_map(focus: &str) -> ContentMap {
     super::dankoe::idea_library::starter_content_map(focus)
+}
+
+/// The 2026 viral preflight: one number, one verdict, and the specific
+/// repairs. Deterministic — the same post always scores the same.
+pub struct Preflight {
+    pub score: u8,
+    pub verdict: &'static str,
+    pub fixes: Vec<String>,
+}
+
+pub fn preflight_score(q: &StudioQuality) -> Preflight {
+    let mut score: i32 = 100;
+    let mut fixes: Vec<String> = Vec::new();
+    if q.over_limit {
+        score -= 40;
+        fixes.push("Trim to 280 weighted chars".to_string());
+    }
+    if q.has_brackets {
+        score -= 15;
+        fixes.push("Replace the [placeholders]".to_string());
+    }
+    if q.has_hashtags {
+        score -= 10;
+        fixes.push("Drop the hashtags — they suppress reach".to_string());
+    }
+    if !q.short_opener {
+        score -= 10;
+        fixes.push("Tighten the first line".to_string());
+    }
+    if !q.short_lines {
+        score -= 5;
+        fixes.push("Break long lines for mobile".to_string());
+    }
+    if !q.invites_reply {
+        score -= 5;
+        fixes.push("End with a question or a take people can answer".to_string());
+    }
+    let missing_hooks = q.dan_koe.missing().len();
+    if missing_hooks > 0 {
+        score -= (missing_hooks as i32 * 4).min(12);
+        if let Some(first) = q.dan_koe.missing().first() {
+            fixes.push(first.hint().to_string());
+        }
+    }
+    if q.matched_hook_id.is_some() {
+        score += 5;
+    }
+    let score = score.clamp(0, 100) as u8;
+    let verdict = if score >= 80 {
+        "ready to fly"
+    } else if score >= 60 {
+        "close — one pass away"
+    } else {
+        "needs work"
+    };
+    Preflight {
+        score,
+        verdict,
+        fixes,
+    }
 }
 
 pub fn cycle_hook_id(current: Option<u8>, delta: i32) -> Option<u8> {

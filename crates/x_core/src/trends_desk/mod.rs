@@ -28,6 +28,7 @@ mod parse;
 pub mod post_studio;
 mod repost;
 mod retry;
+pub mod rewrite;
 mod sent;
 mod snap;
 mod store;

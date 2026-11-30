@@ -25,6 +25,33 @@ pub(crate) enum StudioGenMode {
     Angles,
     Hooks,
     Sharpen,
+    Punchier,
+    DeSlop,
+    SparkReplies,
+    ThreadToLong,
+    LongToThread,
+}
+
+impl StudioGenMode {
+    /// The one-click rewrites operate on the editor's text and produce one
+    /// output, unlike Angles/Hooks which draft from scratch.
+    pub(crate) fn rewrite_kind(self) -> Option<termy_x::trends_desk::rewrite::RewriteKind> {
+        use termy_x::trends_desk::rewrite::RewriteKind;
+        match self {
+            Self::Punchier => Some(RewriteKind::Punchier),
+            Self::DeSlop => Some(RewriteKind::DeSlop),
+            Self::SparkReplies => Some(RewriteKind::SparkReplies),
+            Self::ThreadToLong => Some(RewriteKind::ThreadToLong),
+            Self::LongToThread => Some(RewriteKind::LongToThread),
+            Self::Angles | Self::Hooks | Self::Sharpen => None,
+        }
+    }
+
+    /// Rewrites (and Sharpen) need text in the editor; drafting from an idea
+    /// does not.
+    pub(crate) fn needs_body(self) -> bool {
+        self == Self::Sharpen || self.rewrite_kind().is_some()
+    }
 }
 
 #[derive(Clone)]
@@ -341,22 +368,24 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
         }
         let req = self.studio_request();
         let current_body = self.studio.editor.text.clone();
-        if mode == StudioGenMode::Sharpen && current_body.trim().is_empty() {
-            self.studio.status = "Type or draft something first before clicking Sharpen.".into();
+        if mode.needs_body() && current_body.trim().is_empty() {
+            self.studio.status =
+                "Type or draft something first — rewrites work on the text in the box.".into();
             cx.notify();
             return;
         }
-        let source = match draft_source(
-            &req.topic,
-            &req.idea,
-            &req.notes,
-            &self.settings.focus,
-        ) {
-            Ok(source) => source,
-            Err(help) => {
-                self.studio.status = help;
-                cx.notify();
-                return;
+        // Rewrites run on the editor's text alone; drafting needs an idea or
+        // the niche to aim at.
+        let source = if mode.needs_body() {
+            "your draft"
+        } else {
+            match draft_source(&req.topic, &req.idea, &req.notes, &self.settings.focus) {
+                Ok(source) => source,
+                Err(help) => {
+                    self.studio.status = help;
+                    cx.notify();
+                    return;
+                }
             }
         };
         let prompt = match mode {
@@ -368,6 +397,13 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
                 self.studio.method.is_thread(),
                 &self.studio.tone,
             ),
+            _ => termy_x::trends_desk::rewrite::rewrite_prompt(
+                mode.rewrite_kind()
+                    .expect("non-drafting modes all map to a rewrite"),
+                &current_body,
+                &self.studio.tone,
+                &self.settings.focus,
+            ),
         };
         let (provider, config) = self.apply_provider_config();
         let grok_model = termy_x::trends_desk::provider_model(&self.settings.take_provider);
@@ -377,7 +413,9 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
         self.studio.confirm_publish = false;
         let who = termy_x::trends_desk::provider_label(&self.settings.take_provider);
         self.studio.status = format!("Drafting {source} with {who}…");
-        let is_thread = self.studio.method.is_thread() && mode != StudioGenMode::Hooks;
+        let is_thread = self.studio.method.is_thread()
+            && mode != StudioGenMode::Hooks
+            && mode.rewrite_kind().is_none();
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -400,7 +438,26 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
                 desk.studio.generating = false;
                 match result {
                     Ok(raw) => {
-                        if is_thread {
+                        if let Some(kind) = mode.rewrite_kind() {
+                            // A rewrite is one text, sometimes longer than the
+                            // variant cap allows — clean it as a single output.
+                            match termy_x::trends_desk::rewrite::clean_single_output(&raw) {
+                                Some(text) => {
+                                    desk.studio.variants = vec![text.clone()];
+                                    desk.studio.active_variant = 0;
+                                    desk.studio.editor = ReplyEditor::new(&text);
+                                    desk.studio.status = format!(
+                                        "Rewritten with {who} — {} done. Review, then publish.",
+                                        kind.label()
+                                    );
+                                }
+                                None => {
+                                    desk.studio.status = format!(
+                                        "{who} narrated instead of rewriting. Check Settings → MODEL, then try again."
+                                    );
+                                }
+                            }
+                        } else if is_thread {
                             let parts = split_thread_parts(&raw);
                             let joined = if parts.is_empty() {
                                 raw.trim().to_string()
@@ -551,6 +608,30 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
             cx.notify();
             return;
         }
+        // Duplicate guard: X blocks repeat text, and posting it again just
+        // burns the attempt. Published posts and drafts are both checked.
+        let existing: Vec<(String, String)> = termy_x::trends_desk::mc_schema::published_since(
+            &self.data_root,
+            0,
+        )
+        .into_iter()
+        .map(|(_, _, text, _)| (text, "published".to_string()))
+        .chain(
+            termy_x::drafts::load_drafts(&termy_x::trends_desk::drafts_file(&self.data_root))
+                .into_iter()
+                .map(|draft| (draft.text, "drafted".to_string())),
+        )
+        .collect();
+        if let Some(where_seen) =
+            termy_x::trends_desk::rewrite::find_duplicate(&body, &existing)
+        {
+            self.studio.confirm_publish = false;
+            self.studio.status = format!(
+                "Duplicate guard: this text is already {where_seen}. X blocks repeat posts — change a few words, or check Done for the original."
+            );
+            cx.notify();
+            return;
+        }
         if !self.studio.confirm_publish {
             self.studio.confirm_publish = true;
             self.studio.status = if quality.has_brackets {
@@ -660,6 +741,61 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
         })
         .detach();
         cx.notify();
+    }
+
+    /// Pull the first replies under the quoted link into Notes, as rewrite
+    /// material. Paste a link into Quote URL, press this, get the replies.
+    pub(crate) fn studio_pull_replies(&mut self, cx: &mut Context<Self>) {
+        let url = self.studio.quote_url.trim().to_string();
+        let Some(status_id) = termy_x::trends_desk::status_id_from_url(&url) else {
+            self.studio.status =
+                "Paste an x.com post link into Quote URL first, then pull replies.".into();
+            cx.notify();
+            return;
+        };
+        self.studio.status = "Pulling replies…".into();
+        cx.notify();
+        let config = self.config.clone();
+        let cancel = self.cancel.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    termy_x::trends_desk::OpenCliDesk::new(
+                        &config,
+                        std::sync::Arc::new(termy_x::io::SystemRunner),
+                    )
+                    .fetch_first_replies(&status_id, &cancel)
+                })
+                .await;
+            let _ = this.update(cx, |desk, cx| {
+                match result {
+                    Ok(rows) if rows.is_empty() => {
+                        desk.studio.status = "No replies found under that post yet.".into();
+                    }
+                    Ok(rows) => {
+                        let pulled = rows
+                            .iter()
+                            .map(|row| format!("• @{}: {}", row.author, row.text.trim()))
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        let existing = desk.studio.notes.trim().to_string();
+                        desk.studio.notes = if existing.is_empty() {
+                            format!("Replies worth answering:\n{pulled}")
+                        } else {
+                            format!("{existing}\n\nReplies worth answering:\n{pulled}")
+                        };
+                        desk.studio.status =
+                            format!("Pulled {} replies into Notes — write back to the best one.", rows.len());
+                    }
+                    Err(error) => {
+                        desk.studio.status = format!("Could not pull replies: {error}");
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn studio_body_key(
@@ -840,6 +976,45 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
                 }),
             ));
 
+        // The one-click rewrite engine. Each runs on the editor's text and
+        // replaces it; the guard explains itself when the box is empty.
+        let rewrite_row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.0))
+            .child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(rgb(TX_MUTED))
+                    .child("Rewrite:"),
+            )
+            .children(termy_x::trends_desk::rewrite::RewriteKind::ALL.map(|kind| {
+                let mode = match kind {
+                    termy_x::trends_desk::rewrite::RewriteKind::Punchier => {
+                        StudioGenMode::Punchier
+                    }
+                    termy_x::trends_desk::rewrite::RewriteKind::DeSlop => StudioGenMode::DeSlop,
+                    termy_x::trends_desk::rewrite::RewriteKind::SparkReplies => {
+                        StudioGenMode::SparkReplies
+                    }
+                    termy_x::trends_desk::rewrite::RewriteKind::ThreadToLong => {
+                        StudioGenMode::ThreadToLong
+                    }
+                    termy_x::trends_desk::rewrite::RewriteKind::LongToThread => {
+                        StudioGenMode::LongToThread
+                    }
+                };
+                button(
+                    SharedString::from(format!("studio-rewrite-{}", kind.label())),
+                    kind.label(),
+                    false,
+                    cx.listener(move |this, _, _, cx| {
+                        this.studio_generate(mode, cx);
+                    }),
+                )
+            }));
+
         let mut variant_bar = div().flex().flex_wrap().gap(px(6.0));
         if s.variants.len() > 1 {
             for (idx, _v) in s.variants.iter().enumerate() {
@@ -929,65 +1104,62 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
             format!("{}/280 weighted chars · {} words", quality.max_part_chars, quality.words)
         };
 
-        let mut coach = section_box()
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(8.0))
-                    .child(
-                        div()
-                            .text_size(px(13.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(if quality.over_limit || quality.has_brackets {
-                                AC_ERROR
-                            } else if quality.dan_koe.ready() {
-                                AC_OK
-                            } else {
-                                AC_GOLD
-                            }))
-                            .child(format!(
-                                "{} · {}",
-                                quality.dan_koe.summary(),
-                                if quality.short_opener {
-                                    "Smidstrup <15w ✓"
-                                } else if quality.invites_reply {
-                                    "Reply spark ? ✓"
-                                } else if quality.short_lines {
-                                    "Clean mobile pacing ✓"
+        let mut coach = {
+            let pre = termy_x::trends_desk::post_studio::preflight_score(&quality);
+            let worst = pre.fixes.first().cloned().unwrap_or_default();
+            let headline = if pre.fixes.is_empty() {
+                format!("Preflight {}/100 — {}", pre.score, pre.verdict)
+            } else {
+                format!("Preflight {}/100 — {} — {}", pre.score, pre.verdict, worst)
+            };
+            section_box()
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(if quality.over_limit || quality.has_brackets {
+                                    AC_ERROR
+                                } else if pre.score >= 80 {
+                                    AC_OK
                                 } else {
-                                    "Tighten opening/lines"
-                                }
-                            )),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(rgb(if quality.over_limit { AC_ERROR } else { TX_SECONDARY }))
-                            .child(count_line),
-                    ),
-            )
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(rgb(TX_SECONDARY))
-                    .whitespace_normal()
-                    .child(quality.dan_koe.marks()),
-            )
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(rgb(AC_CYAN))
-                    .whitespace_normal()
-                    .child(match (quality.matched_hook_id, quality.matched_hook_name) {
-                        (Some(id), Some(name)) => {
-                            format!("Ben Chan Hook match: #{id:02} {name} ✓")
-                        }
-                        _ => "Ben Chan Hook: optional — click Hook selector above to frame an opener.".into(),
-                    }),
-            );
+                                    AC_GOLD
+                                }))
+                                .child(headline),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(rgb(if quality.over_limit { AC_ERROR } else { TX_SECONDARY }))
+                                .child(count_line),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(TX_SECONDARY))
+                        .whitespace_normal()
+                        .child(quality.dan_koe.marks()),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(AC_CYAN))
+                        .whitespace_normal()
+                        .child(match (quality.matched_hook_id, quality.matched_hook_name) {
+                            (Some(id), Some(name)) => {
+                                format!("Ben Chan Hook match: #{id:02} {name} ✓")
+                            }
+                            _ => "Ben Chan Hook: optional — click Hook selector above to frame an opener.".into(),
+                        }),
+                )
+        };
         for tip in &quality.tips {
             coach = coach.child(
                 div()
@@ -1182,6 +1354,7 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
             // The main loop: draft buttons, then the editor. Everything else
             // is optional and folded below.
             .child(gen_row)
+            .child(rewrite_row)
             .child(variant_bar)
             .child(editor_box)
             .child(coach)
@@ -1242,9 +1415,27 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
                             )
                             .children((!s.quote_url.trim().is_empty()).then(|| {
                                 div()
-                                    .text_size(px(11.0))
-                                    .text_color(rgb(AC_CYAN))
-                                    .child(format!("Quoting / referencing: {}", s.quote_url))
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(11.0))
+                                            .text_color(rgb(AC_CYAN))
+                                            .child(format!(
+                                                "Quoting / referencing: {}",
+                                                s.quote_url
+                                            )),
+                                    )
+                                    .child(button(
+                                        "studio-pull-replies",
+                                        "Pull first replies",
+                                        false,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.studio_pull_replies(cx);
+                                        }),
+                                    ))
                             }))
                             .child(
                                 div()

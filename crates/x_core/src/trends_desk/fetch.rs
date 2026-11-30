@@ -109,6 +109,23 @@ impl OpenCliDesk {
         Ok(select_own_post(&rows, own_url).cloned())
     }
 
+    /// The first replies under a post, for the Write tab's "pull replies"
+    /// button: paste a link, get the replies as rewrite material.
+    pub fn fetch_first_replies(
+        &self,
+        status_id: &str,
+        cancel: &AtomicBool,
+    ) -> Result<Vec<crate::trends_desk::domain::SourcePost>, String> {
+        self.preflight()?;
+        let stdout = self
+            .run(&thread_args(status_id), SEARCH_TIMEOUT, cancel)
+            .map_err(|error| shorten(&redact_secrets(&humanize_error(&error))))?;
+        let mut rows = posts_from_stdout(&stdout).map_err(|error| error.to_string())?;
+        expand_post_links(&mut rows);
+        let picked = pick_first_replies(&rows, status_id, 3);
+        Ok(picked.into_iter().cloned().collect())
+    }
+
     pub fn probe(&self, cancel: &AtomicBool) -> SessionStatus {
         if let Err(error) = refuse_unsafe_cli_name(&self.bin) {
             return SessionStatus {
@@ -719,6 +736,19 @@ pub fn select_own_post<'a>(
     own_url: &str,
 ) -> Option<&'a crate::trends_desk::domain::SourcePost> {
     rows.iter().find(|row| row.url == own_url)
+}
+
+/// The replies under `exclude_id`, empty-text rows dropped, capped at
+/// `limit`. Pure, so the selection rule is testable without a CLI.
+pub fn pick_first_replies<'a>(
+    rows: &'a [crate::trends_desk::domain::SourcePost],
+    exclude_id: &str,
+    limit: usize,
+) -> Vec<&'a crate::trends_desk::domain::SourcePost> {
+    rows.iter()
+        .filter(|row| row.id != exclude_id && !row.text.trim().is_empty())
+        .take(limit)
+        .collect()
 }
 
 pub fn thread_args(id: &str) -> Vec<String> {
