@@ -5,14 +5,52 @@ use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, Styled,
     div, px, rgb,
 };
-use termy_x::trends_desk::{BRAND_PLAYBOOK, PlaybookProgress, playbook_status_line};
+use termy_x::trends_desk::{
+    ATTENTION_SOURCE, ATTENTION_STUDIES, BRAND_PLAYBOOK, PlaybookProgress, playbook_status_line,
+};
 
 use super::super::design::*;
 use super::super::{TrendsDesk, button};
 use super::{LoopConfirm, heading, muted, panel};
 
 impl TrendsDesk {
-    pub(crate) fn playbook_view(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn attention_cards(&self) -> gpui_kit::AnyElement {
+        let mut cards = div().flex().flex_col().gap(px(8.0));
+        for study in ATTENTION_STUDIES {
+            cards = cards.child(
+                panel()
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(TX_PRIMARY))
+                            .child(format!("{}. {}", study.index, study.title)),
+                    )
+                    .child(muted(study.citation))
+                    .child(muted(study.finding))
+                    .child(muted(study.action)),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(AC_GOLD))
+                    .child("ATTENTION REFERENCE"),
+            )
+            .child(muted(ATTENTION_SOURCE))
+            .child(muted(
+                "Brain drawings on the sheet are illustrative. These findings are not your likes, clicks, or shares.",
+            ))
+            .child(cards)
+            .into_any_element()
+    }
+
+    pub(crate) fn playbook_view(&self, width: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let progress = &self.dk.playbook;
         let mut cards = div().flex().flex_col().gap(px(10.0));
         for step in BRAND_PLAYBOOK {
@@ -138,7 +176,7 @@ impl TrendsDesk {
         let all_open = self.dk.open_all_steps;
         let all_done = progress.total_done() == PlaybookProgress::total_actions();
         let confirm_reset = self.dk.pending_confirm == Some(LoopConfirm::ResetPlaybook);
-        div()
+        let column = div()
             .flex()
             .flex_col()
             .gap(px(10.0))
@@ -223,7 +261,39 @@ impl TrendsDesk {
                     .text_color(rgb(AC_GOLD))
                     .child(self.dk.note.clone())
             }))
-            .child(cards)
-            .into_any_element()
+            .child(cards);
+        if width >= 3000.0 {
+            div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .gap(px(16.0))
+                .child(column.flex_1().min_w(px(0.0)))
+                .child(
+                    div()
+                        .w(px(420.0))
+                        .flex_shrink_0()
+                        .child(self.attention_cards()),
+                )
+                .into_any_element()
+        } else {
+            let open = self.dk.show_attention;
+            column
+                .child(button(
+                    "desk-playbook-attention",
+                    if open {
+                        "Hide attention studies"
+                    } else {
+                        "Attention studies"
+                    },
+                    open,
+                    cx.listener(|this, _, _, cx| {
+                        this.dk.show_attention = !this.dk.show_attention;
+                        cx.notify();
+                    }),
+                ))
+                .children(open.then(|| self.attention_cards()))
+                .into_any_element()
+        }
     }
 }

@@ -12,7 +12,8 @@ use gpui_kit::{
 use termy_x::draft_edit::{Motion, ReplyEditor, ReplyLayout};
 use termy_x::trends_desk::{
     PostMethod, SourcePost, StudioQuality, StudioRequest, Surface, TakeProvider, VaultEntry,
-    analyze_post_quality, cycle_hook_id, detect_opencli_handle, guardrail_flags, hook_by_id,
+    ATTENTION_SOURCE, HOOK_FRAMES, analyze_post_quality, attention_cues, cues_covered,
+    cycle_hook_id, detect_opencli_handle, guardrail_flags, hook_by_id, repetition_note,
     hook_row_label, like_gap_line, looks_like_video, presentation_read, signal_rows,
     DraftSurface, PRE_POST_QUESTIONS, SOURCE_LABEL, VIDEO_NOTES,
     parse_studio_variants, post_tweet_opencli, run_plain_prompt_with_provider, split_thread_parts,
@@ -1273,6 +1274,66 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
                 );
             }
         }
+        let image_brief = self
+            .operator_angle_id()
+            .and_then(|id| {
+                self.dk
+                    .operator
+                    .package_for(&id)
+                    .map(|package| package.image_brief.clone())
+            })
+            .unwrap_or_default();
+        let cues = attention_cues(&s.editor.text, &image_brief);
+        let (covered, total) = cues_covered(&cues);
+        coach = coach
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(AC_GOLD))
+                    .whitespace_normal()
+                    .child(ATTENTION_SOURCE),
+            )
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(TX_SECONDARY))
+                    .whitespace_normal()
+                    .child(format!(
+                        "{covered} of {total} attention cues read from this draft. Not a forecast."
+                    )),
+            )
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(TX_MUTED))
+                    .whitespace_normal()
+                    .child(repetition_note()),
+            );
+        for cue in cues.iter().filter(|cue| !cue.hit) {
+            coach = coach.child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(TX_SECONDARY))
+                    .whitespace_normal()
+                    .child(cue.line.clone()),
+            );
+        }
+        let mut frames = div().flex().flex_wrap().gap(px(6.0));
+        for frame in HOOK_FRAMES {
+            let text = frame.frame.to_string();
+            let name = frame.name;
+            frames = frames.child(button(
+                SharedString::from(format!("studio-frame-{}", frame.study)),
+                frame.name,
+                false,
+                cx.listener(move |this, _, _, cx| {
+                    this.studio.idea = text.clone();
+                    this.studio.status = format!("{name} is in the idea line. It does not post.");
+                    cx.notify();
+                }),
+            ));
+        }
+        coach = coach.child(frames);
         for tip in &quality.tips {
             coach = coach.child(
                 div()

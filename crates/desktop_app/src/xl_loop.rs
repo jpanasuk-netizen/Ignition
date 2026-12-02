@@ -94,6 +94,8 @@ pub(crate) struct LoopUi {
     pub(crate) guess_line: String,
     /// Reference-weight table open on the Equation tab. Not saved.
     pub(crate) show_signals: bool,
+    /// Attention studies open on a narrow Playbook. Not saved.
+    pub(crate) show_attention: bool,
     pub(crate) reply_checks: [bool; 4],
     pub(crate) reply_checks_for: String,
     pub(crate) open_step: Option<u8>,

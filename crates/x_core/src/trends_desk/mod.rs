@@ -35,6 +35,7 @@ mod store;
 mod take_hist;
 mod take_steer;
 mod takes;
+mod attention;
 mod signal_weights;
 mod viral_hooks;
 mod viral_operator;
@@ -173,6 +174,10 @@ pub use takes::{
     provider_kind, provider_label, provider_model, resume_takes, retain_grok_jobs, run_take_chain,
     run_take_chain_with, settle_variants, specific_transport_error, take_chain_order, take_spawns,
     takes_halted, verify_status, with_grok_stub,
+};
+pub use attention::{
+    STUDIES as ATTENTION_STUDIES, AttentionCue, AttentionStudy, HOOK_FRAMES, SOURCE_LABEL as ATTENTION_SOURCE,
+    attention_cues, cues_covered, image_attention_line, repetition_note,
 };
 pub use signal_weights::{
     PENALTIES, POSITIVE, PRE_POST_QUESTIONS, SOURCE_LABEL, SOURCE_URL, VIDEO_NOTES, DraftSurface,

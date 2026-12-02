@@ -11,7 +11,8 @@ use termy_x::trends_desk::{
     APPROVAL_LINE, CHANNEL_PRESETS, DayReading, EQUATION, FormatKind, Nav, PRESENTATION_KEYS,
     PostMethod, ROI_RULE, SCALE_NOTE, SOURCE_LABEL, STEPS, TRIGGER_KEYS, VaultImport,
     WATCH_PLATFORMS, equation_factors, format_gaps, group_topics, guess_headline, guess_summary,
-    hand_run_block, image_brief_ok, image_brief_words, like_gap_line, measured_headline,
+    hand_run_block, image_attention_line, image_brief_ok, image_brief_words, like_gap_line,
+    measured_headline,
     measured_summary, next_action, operator_columns, presentation_read, read_outlier,
     review_from_days, signal_rows, step_ready, studio_seed,
 };
@@ -1326,6 +1327,7 @@ impl TrendsDesk {
                 cx,
             ))
             .child(muted(image_line))
+            .child(muted(image_attention_line(image_live)))
             .child(hooks)
             .child(
                 div()
