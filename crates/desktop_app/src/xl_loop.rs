@@ -92,6 +92,10 @@ pub(crate) struct LoopUi {
     pub(crate) angle_funnel: FunnelJob,
     pub(crate) angle_shape: AngleShape,
     pub(crate) guess_line: String,
+    /// Reference-weight table open on the Equation tab. Not saved.
+    pub(crate) show_signals: bool,
+    pub(crate) reply_checks: [bool; 4],
+    pub(crate) reply_checks_for: String,
     pub(crate) open_step: Option<u8>,
     pub(crate) open_all_steps: bool,
     pub(crate) pending_confirm: Option<LoopConfirm>,

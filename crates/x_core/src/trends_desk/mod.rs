@@ -35,6 +35,7 @@ mod store;
 mod take_hist;
 mod take_steer;
 mod takes;
+mod signal_weights;
 mod viral_hooks;
 mod viral_operator;
 
@@ -172,6 +173,11 @@ pub use takes::{
     provider_kind, provider_label, provider_model, resume_takes, retain_grok_jobs, run_take_chain,
     run_take_chain_with, settle_variants, specific_transport_error, take_chain_order, take_spawns,
     takes_halted, verify_status, with_grok_stub,
+};
+pub use signal_weights::{
+    PENALTIES, POSITIVE, PRE_POST_QUESTIONS, SOURCE_LABEL, SOURCE_URL, VIDEO_NOTES, DraftSurface,
+    GuardFlag, GuardKind, RefSignal, guardrail_flags, like_gap_line, looks_like_video,
+    mutual_reply_line, reply_coaching, signal_rows,
 };
 pub use viral_hooks::{
     HookGuard, VIRAL_HOOKS, ViralHook, active_take_hook, bind_take_hook, bind_take_hook_for_post,

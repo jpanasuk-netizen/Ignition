@@ -12,8 +12,9 @@ use gpui_kit::{
 use termy_x::draft_edit::{Motion, ReplyEditor, ReplyLayout};
 use termy_x::trends_desk::{
     PostMethod, SourcePost, StudioQuality, StudioRequest, Surface, TakeProvider, VaultEntry,
-    analyze_post_quality, cycle_hook_id, detect_opencli_handle, hook_by_id, hook_row_label,
-    presentation_read,
+    analyze_post_quality, cycle_hook_id, detect_opencli_handle, guardrail_flags, hook_by_id,
+    hook_row_label, like_gap_line, looks_like_video, presentation_read, signal_rows,
+    DraftSurface, PRE_POST_QUESTIONS, SOURCE_LABEL, VIDEO_NOTES,
     parse_studio_variants, post_tweet_opencli, run_plain_prompt_with_provider, split_thread_parts,
     studio_hooks_pack_prompt, studio_post_prompt, studio_sharpen_prompt, within_termy_x_config,
 };
@@ -84,6 +85,10 @@ pub(crate) struct StudioUi {
     /// Method, tone, hook and topic chips stay folded until asked for. The
     /// main loop is type or press Draft.
     pub(crate) show_options: bool,
+    /// The four pre-post questions. Your call, not a score, and not saved.
+    pub(crate) pre_post: [bool; 4],
+    pub(crate) show_signal_table: bool,
+    pub(crate) video_notes: bool,
 }
 
 impl Default for StudioUi {
@@ -112,6 +117,9 @@ impl Default for StudioUi {
             generation: 0,
             publish_started: None,
             show_options: false,
+            pre_post: [false; 4],
+            show_signal_table: false,
+            video_notes: false,
         }
     }
 }
@@ -1178,6 +1186,92 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
                     .whitespace_normal()
                     .child(format!("Writing for: {shown}")),
             );
+        }
+        let video = self.studio.video_notes
+            || s.media.iter().any(|path| looks_like_video(&path.to_string_lossy()));
+        let flags = guardrail_flags(&s.editor.text, None, DraftSurface::Post);
+        let show_table = self.studio.show_signal_table;
+        let checks = self.studio.pre_post;
+        coach = coach
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(AC_GOLD))
+                    .whitespace_normal()
+                    .child(SOURCE_LABEL),
+            )
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(TX_SECONDARY))
+                    .whitespace_normal()
+                    .child(like_gap_line()),
+            );
+        let mut questions = div().flex().flex_wrap().gap(px(6.0));
+        for (index, question) in PRE_POST_QUESTIONS.iter().enumerate() {
+            let on = checks[index];
+            questions = questions.child(button(
+                SharedString::from(format!("studio-pre-{index}")),
+                format!("{} {question}", if on { "Yes" } else { "Ask" }),
+                on,
+                cx.listener(move |this, _, _, cx| {
+                    this.studio.pre_post[index] = !this.studio.pre_post[index];
+                    cx.notify();
+                }),
+            ));
+        }
+        coach = coach.child(questions).child(button(
+            "studio-signal-table",
+            if show_table {
+                "Hide reference weights"
+            } else {
+                "Show reference weights"
+            },
+            show_table,
+            cx.listener(|this, _, _, cx| {
+                this.studio.show_signal_table = !this.studio.show_signal_table;
+                cx.notify();
+            }),
+        ));
+        if show_table {
+            for line in signal_rows() {
+                coach = coach.child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(TX_MUTED))
+                        .whitespace_normal()
+                        .child(line),
+                );
+            }
+        }
+        for flag in flags {
+            coach = coach.child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(AC_GOLD))
+                    .whitespace_normal()
+                    .child(flag.line),
+            );
+        }
+        coach = coach.child(button(
+            "studio-video-notes",
+            if video { "Video notes on" } else { "Video notes" },
+            video,
+            cx.listener(|this, _, _, cx| {
+                this.studio.video_notes = !this.studio.video_notes;
+                cx.notify();
+            }),
+        ));
+        if video {
+            for note in VIDEO_NOTES {
+                coach = coach.child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(TX_SECONDARY))
+                        .whitespace_normal()
+                        .child((*note).to_string()),
+                );
+            }
         }
         for tip in &quality.tips {
             coach = coach.child(

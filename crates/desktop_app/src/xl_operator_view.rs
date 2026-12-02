@@ -9,10 +9,11 @@ use gpui_kit::{
 };
 use termy_x::trends_desk::{
     APPROVAL_LINE, CHANNEL_PRESETS, DayReading, EQUATION, FormatKind, Nav, PRESENTATION_KEYS,
-    PostMethod, ROI_RULE, SCALE_NOTE, STEPS, TRIGGER_KEYS, VaultImport, WATCH_PLATFORMS,
-    equation_factors, format_gaps, group_topics, guess_headline, guess_summary, hand_run_block,
-    image_brief_ok, image_brief_words, measured_headline, measured_summary, next_action,
-    operator_columns, presentation_read, read_outlier, review_from_days, step_ready, studio_seed,
+    PostMethod, ROI_RULE, SCALE_NOTE, SOURCE_LABEL, STEPS, TRIGGER_KEYS, VaultImport,
+    WATCH_PLATFORMS, equation_factors, format_gaps, group_topics, guess_headline, guess_summary,
+    hand_run_block, image_brief_ok, image_brief_words, like_gap_line, measured_headline,
+    measured_summary, next_action, operator_columns, presentation_read, read_outlier,
+    review_from_days, signal_rows, step_ready, studio_seed,
 };
 
 use super::super::design::*;
@@ -431,6 +432,13 @@ impl TrendsDesk {
                     .text_color(rgb(AC_GOLD))
                     .whitespace_normal()
                     .child(guess_headline(&self.dk.operator)),
+            )
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(AC_GOLD))
+                    .whitespace_normal()
+                    .child(SOURCE_LABEL),
             )
             .child(button(
                 "desk-ignition-equation",
@@ -1570,6 +1578,39 @@ impl TrendsDesk {
         page.into_any_element()
     }
 
+    fn signal_reference(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let open = self.dk.show_signals;
+        let mut card = panel()
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(AC_GOLD))
+                    .child("REFERENCE WEIGHTS"),
+            )
+            .child(muted(SOURCE_LABEL))
+            .child(muted(like_gap_line()))
+            .child(button(
+                "desk-eq-signals",
+                if open {
+                    "Hide the reference table"
+                } else {
+                    "Show the reference table"
+                },
+                open,
+                cx.listener(|this, _, _, cx| {
+                    this.dk.show_signals = !this.dk.show_signals;
+                    cx.notify();
+                }),
+            ));
+        if open {
+            for line in signal_rows() {
+                card = card.child(muted(line));
+            }
+        }
+        card.into_any_element()
+    }
+
     pub(crate) fn operator_view(&self, width: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let step = self.operator_open_step();
         let cols = operator_columns(width);
@@ -1677,6 +1718,7 @@ impl TrendsDesk {
                     .whitespace_normal()
                     .child(guess_headline(&self.dk.operator)),
             )
+            .child(self.signal_reference(cx))
             .child(muted(if audience.is_empty() {
                 "No person yet. Step 1 asks for one.".to_string()
             } else {

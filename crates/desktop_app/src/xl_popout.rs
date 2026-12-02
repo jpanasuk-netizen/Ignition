@@ -14,8 +14,9 @@ use termy_x::io::Http;
 
 use crate::trends_desk::TrendsDesk;
 use termy_x::trends_desk::{
-    ReplyPhase, TakeDraft, TakeProvider, TakeTone, apply_send_result, edit_reply, panel_tone_name,
-    panel_tones, post_reply_opencli, request_send,
+    DraftSurface, PRE_POST_QUESTIONS, ReplyPhase, TakeDraft, TakeProvider, TakeTone,
+    apply_send_result, edit_reply, guardrail_flags, mutual_reply_line, panel_tone_name,
+    panel_tones, post_reply_opencli, reply_coaching, request_send,
 };
 
 impl TrendsDesk {
@@ -172,6 +173,43 @@ impl TrendsDesk {
                     .text_color(if over { rgb(0x7a0010) } else { rgb(0x3a0a24) })
                     .child(format!("{count}/280")),
             );
+            let age = self.reply_post_age_secs(&pop.card_id);
+            left = left.child(
+                div()
+                    .text_color(rgb(0x3a0a24))
+                    .whitespace_normal()
+                    .child(mutual_reply_line()),
+            );
+            if let Some(coaching) = reply_coaching(&shown) {
+                left = left.child(
+                    div()
+                        .text_color(rgb(0x3a0a24))
+                        .whitespace_normal()
+                        .child(coaching),
+                );
+            }
+            for flag in guardrail_flags(&shown, age, DraftSurface::Reply) {
+                left = left.child(
+                    div()
+                        .text_color(rgb(0x7a0010))
+                        .whitespace_normal()
+                        .child(flag.line),
+                );
+            }
+            let mut asks = div().flex().flex_wrap().gap(px(4.0));
+            for (index, question) in PRE_POST_QUESTIONS.iter().enumerate() {
+                let on = self.dk.reply_checks[index];
+                asks = asks.child(box_button(
+                    &format!("desk-reply-ask-{index}"),
+                    if on { "Yes" } else { question },
+                    cx,
+                    move |this, cx| {
+                        this.dk.reply_checks[index] = !this.dk.reply_checks[index];
+                        cx.notify();
+                    },
+                ));
+            }
+            left = left.child(asks);
         } else {
             left = left.child(div().text_color(rgb(0x3a0a24)).child("Drafting…"));
         }
@@ -340,7 +378,21 @@ impl TrendsDesk {
         self.reply_edit = Some(editor);
     }
 
+    fn reply_post_age_secs(&self, id: &str) -> Option<i64> {
+        let post = self.all_posts().find(|post| post.id == id)?;
+        let created = post
+            .created_at
+            .as_deref()
+            .and_then(termy_x::time::parse_created_at)?;
+        let age = Self::now_unix() - created;
+        (age >= 0).then_some(age)
+    }
+
     pub(crate) fn show_inline_editor(&mut self, id: &str, text: &str) {
+        if self.dk.reply_checks_for != id {
+            self.dk.reply_checks = [false; 4];
+            self.dk.reply_checks_for = id.to_string();
+        }
         self.agent_input = false;
         let provider = termy_x::trends_desk::TakeProvider::parse(&self.settings.take_provider);
         let tone = panel_tone_name(TakeTone::parse(&self.pack.tone)).to_string();
