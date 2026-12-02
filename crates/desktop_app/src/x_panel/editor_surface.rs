@@ -580,7 +580,8 @@ fn paint_editor(
         .masked
         .then(|| termy_x::draft_edit::MaskMap::new(&snap.text));
     let display_text = mask
-        .as_ref().map_or_else(|| snap.text.clone(), termy_x::draft_edit::MaskMap::display);
+        .as_ref()
+        .map_or_else(|| snap.text.clone(), termy_x::draft_edit::MaskMap::display);
     let real_at = |display_offset: usize| {
         mask.as_ref()
             .map_or(display_offset, |map| map.display_to_real(display_offset))

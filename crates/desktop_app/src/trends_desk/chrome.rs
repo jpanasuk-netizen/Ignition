@@ -12,6 +12,11 @@ use termy_x::trends_desk::{
     GPU_NOTE, IMAGE_QUOTE_NOTE, Nav, Topic, VISIBLE_NAME, column_from_cache, turn_page,
 };
 
+#[path = "chrome_button.rs"]
+mod chrome_button;
+pub(crate) use chrome_button::button;
+use chrome_button::nav_button;
+
 impl TrendsDesk {
     pub(crate) fn post_saved(&mut self, id: String, cx: &mut Context<Self>) {
         let rows =
@@ -105,7 +110,8 @@ impl TrendsDesk {
                                 },
                             );
                         }
-                        desk.action_note = termy_x::trends_desk::reply_link(&receipt).map_or_else(|| "Posted ✓".into(), |link| format!("Posted ✓ {link}"));
+                        desk.action_note = termy_x::trends_desk::reply_link(&receipt)
+                            .map_or_else(|| "Posted ✓".into(), |link| format!("Posted ✓ {link}"));
                     }
                     Err(error) => {
                         desk.draft_errors.insert(id, error.clone());
@@ -185,14 +191,11 @@ impl TrendsDesk {
                             .text_size(px(11.0))
                             .text_color(rgb(AC_GOLD))
                             .child(notice)
-                            .tooltip({
-                                let full = full;
-                                move |_, cx| {
-                                    cx.new(|_| HintView {
-                                        text: full.clone().into(),
-                                    })
-                                    .into()
-                                }
+                            .tooltip(move |_, cx| {
+                                cx.new(|_| HintView {
+                                    text: full.clone().into(),
+                                })
+                                .into()
                             })
                     })),
             )
@@ -464,9 +467,7 @@ impl TrendsDesk {
                         ),
                 );
             }
-            list = list
-                .child(section_title("PUBLISHED TO X"))
-                .child(rows);
+            list = list.child(section_title("PUBLISHED TO X")).child(rows);
         }
         list = list.child(button(
             "desk-history-copy-all",
@@ -1054,37 +1055,42 @@ impl TrendsDesk {
         cx.notify();
     }
 
-        /// A small labelled field. Clicking it starts editing: the chip becomes
-        /// an input-style box and a blinking caret shows where typing lands, so
-        /// "is this editable?" never has to be guessed.
-        pub(crate) fn field_chip(
-            &self,
-            id: &'static str,
-            label: &str,
-            value: &str,
-            field: Field,
-            cx: &mut Context<Self>,
-        ) -> gpui_kit::AnyElement {
-            let active = self.field == Some(field);
-            let shown = if active {
-                // The caret rides at the end, where every chip keystroke lands.
-                let caret = if self.caret_blink_on { "▏" } else { "" };
-                if value.is_empty() {
-                    format!("{label}: type here{caret}")
-                } else {
-                    format!("{label}: {value}{caret}")
-                }
-            } else if value.is_empty() {
-                format!("{label} — click to edit")
+    /// A small labelled field. Clicking it starts editing: the chip becomes
+    /// an input-style box and a blinking caret shows where typing lands, so
+    /// "is this editable?" never has to be guessed.
+    pub(crate) fn field_chip(
+        &self,
+        id: &'static str,
+        label: &str,
+        value: &str,
+        field: Field,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let active = self.field == Some(field);
+        let shown = if active {
+            // The caret rides at the end, where every chip keystroke lands.
+            let caret = if self.caret_blink_on { "▏" } else { "" };
+            if value.is_empty() {
+                format!("{label}: type here{caret}")
             } else {
-                format!("{label}: {value}")
-            };
-            button(id, shown, active, cx.listener(move |this, _, window, cx| {
+                format!("{label}: {value}{caret}")
+            }
+        } else if value.is_empty() {
+            format!("{label} — click to edit")
+        } else {
+            format!("{label}: {value}")
+        };
+        button(
+            id,
+            shown,
+            active,
+            cx.listener(move |this, _, window, cx| {
                 this.field = Some(field);
                 this.focus_handle.focus(window, cx);
                 cx.notify();
-            }))
-        }
+            }),
+        )
+    }
 
     /// The header line that names what drafts actually run on. The old pill
     /// said "Hermes agent @url" no matter which provider was chosen, which
@@ -1265,72 +1271,6 @@ fn section_hint(text: &str) -> gpui_kit::AnyElement {
         .text_color(rgb(TX_MUTED))
         .whitespace_normal()
         .child(text.to_string())
-        .into_any_element()
-}
-
-fn nav_button(
-    id: &'static str,
-    label: impl Into<SharedString> + 'static,
-    active: bool,
-    cx: &mut Context<TrendsDesk>,
-    nav: Nav,
-) -> gpui_kit::AnyElement {
-    button(
-        id,
-        label,
-        active,
-        cx.listener(move |this, _, _, cx| this.nav(nav, cx)),
-    )
-}
-
-pub(crate) fn button(
-    id: impl Into<SharedString>,
-    label: impl Into<SharedString>,
-    active: bool,
-    handler: impl Fn(&gpui_kit::MouseDownEvent, &mut Window, &mut App) + 'static,
-) -> gpui_kit::AnyElement {
-    let label = label.into();
-    let tip = label.clone();
-    div()
-        .id(id.into())
-        .flex_shrink_0()
-        .min_h(px(36.0))
-        .px(px(12.0))
-        .py(px(8.0))
-        .rounded(px(8.0))
-        .border_1()
-        .border_color(if active {
-            rgb(AC_PINK)
-        } else {
-            rgb(BD_DEFAULT)
-        })
-        .bg(if active {
-            rgb(BG_ACTIVE)
-        } else {
-            rgb(BG_BUTTON)
-        })
-        .text_size(px(13.0))
-        .text_color(if active {
-            rgb(AC_CYAN)
-        } else {
-            rgb(TX_PRIMARY)
-        })
-        .cursor_pointer()
-        .hover(|style| {
-            style
-                .bg(rgb(BG_CARD_HOVER))
-                .border_color(rgb(AC_PINK))
-                .text_color(rgb(AC_GOLD))
-        })
-        .active(|style| {
-            style
-                .bg(rgb(AC_PINK))
-                .border_color(rgb(AC_PINK))
-                .text_color(rgb(TX_INVERSE))
-        })
-        .tooltip(move |_, cx| cx.new(|_| HintView { text: tip.clone() }).into())
-        .child(label)
-        .on_mouse_down(MouseButton::Left, handler)
         .into_any_element()
 }
 

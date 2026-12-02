@@ -2,7 +2,7 @@
 //! provider routing for original X posts using the X growth methods.
 
 use super::char_count;
-use super::dankoe::{ContentMap, HookCheck, MapSubtopic, MapTopic, hook_check};
+use super::dankoe::{ContentMap, HookCheck, hook_check};
 use super::growth::{SHORT_POST_WORDS, invites_an_answer, word_count};
 use super::viral_hooks::{VIRAL_HOOKS, ViralHook, hook_by_id, match_opening_hook};
 
@@ -64,13 +64,25 @@ impl PostMethod {
 
     pub fn short_help(self) -> &'static str {
         match self {
-            Self::Auto => "Combines your Content Map audience + strong opening hook + scannable lines.",
-            Self::DanKoe => "Problem or desire opener, curiosity gap, contrast flip, crisp promise, short lines.",
-            Self::Contrarian => "1 sharp belief most people get wrong + concrete reasoning anyone can test.",
-            Self::ShortOpener => "Smidstrup style: under 15 words or a punchy question that sparks real replies.",
-            Self::WinnerRemix => "Keeps the structure/rhythm of a proven winner and rewrites it for your topic.",
+            Self::Auto => {
+                "Combines your Content Map audience + strong opening hook + scannable lines."
+            }
+            Self::DanKoe => {
+                "Problem or desire opener, curiosity gap, contrast flip, crisp promise, short lines."
+            }
+            Self::Contrarian => {
+                "1 sharp belief most people get wrong + concrete reasoning anyone can test."
+            }
+            Self::ShortOpener => {
+                "Smidstrup style: under 15 words or a punchy question that sparks real replies."
+            }
+            Self::WinnerRemix => {
+                "Keeps the structure/rhythm of a proven winner and rewrites it for your topic."
+            }
             Self::QuoteTake => "Sharp commentary built to pair with a source tweet or trend link.",
-            Self::Thread => "3-5 connected tweets separated by --- lines: strong hook, steps, takeaway.",
+            Self::Thread => {
+                "3-5 connected tweets separated by --- lines: strong hook, steps, takeaway."
+            }
         }
     }
 
@@ -222,11 +234,7 @@ pub fn studio_hooks_pack_prompt(req: &StudioRequest) -> String {
     )
 }
 
-pub fn studio_sharpen_with_request(
-    req: &StudioRequest,
-    draft: &str,
-    is_thread: bool,
-) -> String {
+pub fn studio_sharpen_with_request(req: &StudioRequest, draft: &str, is_thread: bool) -> String {
     let method = req.method.unwrap_or(PostMethod::Auto);
     let tone = effective_tone(&req.tone);
     let mut context = Vec::new();
@@ -316,9 +324,18 @@ pub(crate) fn is_narration_part(part: &str) -> bool {
     ];
     if OPENERS.iter().any(|opener| lower.starts_with(opener)) {
         if lower.starts_with("here's the ") {
-            return ["post", "draft", "variation", "angle", "hook", "option", "version", "tweet"]
-                .iter()
-                .any(|word| lower.contains(word));
+            return [
+                "post",
+                "draft",
+                "variation",
+                "angle",
+                "hook",
+                "option",
+                "version",
+                "tweet",
+            ]
+            .iter()
+            .any(|word| lower.contains(word));
         }
         return true;
     }
@@ -349,7 +366,9 @@ pub fn is_agent_narration(block: &str) -> bool {
 }
 
 fn strip_variant_label_prefix(first: &str) -> Option<&str> {
-    let clean = first.trim().trim_matches(|ch: char| matches!(ch, '*' | '#' | ' '));
+    let clean = first
+        .trim()
+        .trim_matches(|ch: char| matches!(ch, '*' | '#' | ' '));
     let lower = clean.to_ascii_lowercase();
     let is_label = [
         "option ",
@@ -366,13 +385,13 @@ fn strip_variant_label_prefix(first: &str) -> Option<&str> {
         return None;
     }
     if let Some((head, rest)) = clean.split_once(':')
-      && head.len() <= 24
-      {
-      // "**Angle 2:** Second angle" must land as "Second angle" — the label's
-      // markdown markers ride after the colon and would post literally.
-      let rest = rest.trim_start_matches(|ch: char| matches!(ch, '*' | '#' | ' '));
-      return Some(rest.trim());
-      }
+        && head.len() <= 24
+    {
+        // "**Angle 2:** Second angle" must land as "Second angle" — the label's
+        // markdown markers ride after the colon and would post literally.
+        let rest = rest.trim_start_matches(['*', '#', ' ']);
+        return Some(rest.trim());
+    }
     if first.trim().len() <= 24 {
         return Some("");
     }
@@ -549,10 +568,15 @@ pub fn analyze_post_quality(text: &str, thread: bool) -> StudioQuality {
         tips.push("Pick an angle above or start typing — aim for 1 crisp idea.".into());
     } else {
         if has_brackets {
-            tips.push("Replace [bracketed] placeholders with your real details before posting.".into());
+            tips.push(
+                "Replace [bracketed] placeholders with your real details before posting.".into(),
+            );
         }
         if has_hashtags {
-            tips.push("Remove #hashtags unless requested — posts without tags usually read cleaner on X.".into());
+            tips.push(
+                "Remove #hashtags unless requested — posts without tags usually read cleaner on X."
+                    .into(),
+            );
         }
         if over_limit {
             if thread {
@@ -568,10 +592,12 @@ pub fn analyze_post_quality(text: &str, thread: bool) -> StudioQuality {
         if !short_lines {
             tips.push("Break dense text into 2-4 short mobile lines for easier reading.".into());
         }
-        if !dan_koe.ready() && !invites_reply
-            && let Some(first_missing) = dan_koe.missing().first() {
-                tips.push(format!("Line 1 tip: {}", first_missing.hint()));
-            }
+        if !dan_koe.ready()
+            && !invites_reply
+            && let Some(first_missing) = dan_koe.missing().first()
+        {
+            tips.push(format!("Line 1 tip: {}", first_missing.hint()));
+        }
     }
 
     StudioQuality {
@@ -788,7 +814,8 @@ mod tests {
 
     #[test]
     fn parses_three_variants_and_thread_parts() {
-        let raw = "Option 1:\nFirst hook\nStill line 2\n---\n**Angle 2:** Second angle\n---\nThird angle";
+        let raw =
+            "Option 1:\nFirst hook\nStill line 2\n---\n**Angle 2:** Second angle\n---\nThird angle";
         let variants = parse_studio_variants(raw);
         assert_eq!(variants.len(), 3);
         assert_eq!(variants[0], "First hook\nStill line 2");
@@ -897,9 +924,15 @@ mod tests {
         let thread = format!("{}\n---\n{}", "a".repeat(220), "b".repeat(220));
         assert!(!is_agent_narration(&thread));
         // Real posts must survive.
-        assert!(!is_agent_narration("AI won't take your job.\nIt'll take your excuse."));
-        assert!(!is_agent_narration("Everyone's asking which AI model is best."));
-        assert!(!is_agent_narration("I spent a weekend automating a task I hated."));
+        assert!(!is_agent_narration(
+            "AI won't take your job.\nIt'll take your excuse."
+        ));
+        assert!(!is_agent_narration(
+            "Everyone's asking which AI model is best."
+        ));
+        assert!(!is_agent_narration(
+            "I spent a weekend automating a task I hated."
+        ));
     }
 
     #[test]
@@ -914,7 +947,11 @@ mod tests {
                    ---\n\n\
                    Fourth post should be capped.";
         let variants = parse_studio_variants(raw);
-        assert_eq!(variants.len(), 3, "narration dropped and capped at 3: {variants:?}");
+        assert_eq!(
+            variants.len(),
+            3,
+            "narration dropped and capped at 3: {variants:?}"
+        );
         assert!(variants[0].starts_with("AI won't take your job."));
         assert_eq!(variants[2], "Build small tools you use every day.");
         assert!(parse_studio_variants("```\nhello\n```").is_empty());
@@ -967,7 +1004,11 @@ mod tests {
     fn the_starter_map_is_a_library_not_three_straws() {
         for niche in ["AI", "law", ""] {
             let map = starter_content_map(niche);
-            let niche = if niche.is_empty() { "AI & Software" } else { niche };
+            let niche = if niche.is_empty() {
+                "AI & Software"
+            } else {
+                niche
+            };
             assert!(map.topics.len() >= 20, "topics: {}", map.topics.len());
             let subtopics: usize = map.topics.iter().map(|t| t.subtopics.len()).sum();
             assert!(subtopics >= 40, "subtopics: {subtopics}");
@@ -979,7 +1020,11 @@ mod tests {
                 .sum();
             assert!(total >= 950, "ideas: {total} — the shelf is too thin");
             for topic in &map.topics {
-                assert!(!topic.subtopics.is_empty(), "topic {} has no subtopics", topic.name);
+                assert!(
+                    !topic.subtopics.is_empty(),
+                    "topic {} has no subtopics",
+                    topic.name
+                );
                 for sub in &topic.subtopics {
                     assert!(
                         sub.ideas.len() >= 20,

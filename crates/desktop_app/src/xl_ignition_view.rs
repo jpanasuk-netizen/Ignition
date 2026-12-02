@@ -420,7 +420,8 @@ impl TrendsDesk {
                                 &brief
                                     .did_it_work
                                     .yesterday
-                                    .as_ref().map_or_else(|| "—".to_string(), |day| commas(day.views)),
+                                    .as_ref()
+                                    .map_or_else(|| "—".to_string(), |day| commas(day.views)),
                                 AC_CYAN,
                                 brief.did_it_work.yesterday.is_none(),
                             ))
@@ -429,7 +430,8 @@ impl TrendsDesk {
                                 &brief
                                     .did_it_work
                                     .yesterday
-                                    .as_ref().map_or_else(|| "—".to_string(), |day| commas(day.likes)),
+                                    .as_ref()
+                                    .map_or_else(|| "—".to_string(), |day| commas(day.likes)),
                                 AC_CYAN,
                                 brief.did_it_work.yesterday.is_none(),
                             ))
@@ -441,28 +443,21 @@ impl TrendsDesk {
                     // 14 days of views, oldest to today. A quiet day is a
                     // stub so the shape of the fortnight stays readable.
                     .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_end()
-                            .gap(px(3.0))
-                            .children(
-                                sparkline(&brief.did_it_work.series, 28.0)
-                                    .into_iter()
-                                    .map(|bar| {
-                                    div()
-                                        .w(px(10.0))
-                                        .h(px(bar.height))
-                                        .rounded(px(2.0))
-                                        .bg(rgb(if bar.today {
+                        div().flex().flex_row().items_end().gap(px(3.0)).children(
+                            sparkline(&brief.did_it_work.series, 28.0)
+                                .into_iter()
+                                .map(|bar| {
+                                    div().w(px(10.0)).h(px(bar.height)).rounded(px(2.0)).bg(rgb(
+                                        if bar.today {
                                             AC_GOLD
                                         } else if bar.views == 0 {
                                             TX_MUTED
                                         } else {
                                             AC_CYAN
-                                        }))
+                                        },
+                                    ))
                                 }),
-                            ),
+                        ),
                     )
                     .child(hint("Last 14 days of views · today in gold"))
                     .child(
@@ -633,7 +628,10 @@ mod tests {
         let bars = sparkline(&series, 28.0);
         assert_eq!(bars.len(), 3);
         assert!((bars[1].height - 28.0).abs() < 0.01, "best day is tallest");
-        assert!(bars[2].height >= 2.0, "a zero day still shows a stub, not a hole");
+        assert!(
+            bars[2].height >= 2.0,
+            "a zero day still shows a stub, not a hole"
+        );
         assert!(bars[0].height > 2.0 && bars[0].height < 28.0);
         assert!(!bars[0].today && bars[2].today, "the last bar is today");
     }
@@ -647,7 +645,7 @@ mod tests {
     fn sparkline_today_bar_is_gold() {
         let series: Vec<DayResult> = vec![day("2026-11-28", 10), day("2026-11-29", 10)];
         let bars = sparkline(&series, 28.0);
-        assert!(bars[0].today == false);
+        assert!(!bars[0].today);
         assert!(bars[1].today);
     }
 }

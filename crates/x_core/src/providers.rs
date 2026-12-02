@@ -1731,22 +1731,23 @@ fn close_quote_session(
     // Do not call windows.update, windows.remove, or tabs.remove.
     let list_args = crate::publish::quote_browser_args(cli, session, &["tab", "list"], None, false);
     if let Ok(listed) = quote_run(bin, runner, &list_args, Duration::from_secs(15))
-        && listed.status == 0 {
-            let mut pages = crate::publish::quote_session_pages(&listed.stdout);
-            if !pages.is_empty() {
-                pages.pop();
-            }
-            for page in pages.iter().rev() {
-                let close_tab = crate::publish::quote_browser_args(
-                    cli,
-                    session,
-                    &["tab", "close", page],
-                    None,
-                    false,
-                );
-                let _ = quote_run(bin, runner, &close_tab, Duration::from_secs(15));
-            }
+        && listed.status == 0
+    {
+        let mut pages = crate::publish::quote_session_pages(&listed.stdout);
+        if !pages.is_empty() {
+            pages.pop();
         }
+        for page in pages.iter().rev() {
+            let close_tab = crate::publish::quote_browser_args(
+                cli,
+                session,
+                &["tab", "close", page],
+                None,
+                false,
+            );
+            let _ = quote_run(bin, runner, &close_tab, Duration::from_secs(15));
+        }
+    }
     // Documented session release. OPENCLI_CLOSE_OWNED_TAB asks the extension
     // to drop this session's tab instead of leaving a blank placeholder.
     // It does not call windows.update or windows.remove.
@@ -2031,7 +2032,8 @@ fn open_visible_quote_page(
     let list_args = crate::publish::quote_browser_args(cli, session, &["tab", "list"], None, false);
     let listed = quote_run(bin, runner, &list_args, Duration::from_secs(20));
     let tabs_before = match listed {
-        Ok(output) if output.status == 0 => crate::publish::quote_tab_count(&output.stdout).map_or_else(|| "unread".into(), |count| count.to_string()),
+        Ok(output) if output.status == 0 => crate::publish::quote_tab_count(&output.stdout)
+            .map_or_else(|| "unread".into(), |count| count.to_string()),
         _ => "unread".into(),
     };
     let open_args = crate::publish::quote_browser_args(cli, session, &["open", url], None, true);
@@ -2107,13 +2109,14 @@ fn open_visible_quote_page(
         ));
     }
     if let Some(selected_id) = ack.selected.as_deref()
-        && selected_id != target_label {
-            close_quote_session(bin, runner, cli, session);
-            return Err(format!(
-                "stage select · open {open_public} ok page {target_label} field {target_field} · visibility after open {} · select {select_public} ok selected {selected_id} · selected mismatch · native click was not sent · Post was not clicked",
-                after_open.summary
-            ));
-        }
+        && selected_id != target_label
+    {
+        close_quote_session(bin, runner, cli, session);
+        return Err(format!(
+            "stage select · open {open_public} ok page {target_label} field {target_field} · visibility after open {} · select {select_public} ok selected {selected_id} · selected mismatch · native click was not sent · Post was not clicked",
+            after_open.summary
+        ));
+    }
     let mut eval_location = "eval location unread".to_string();
     for _ in 0..8 {
         let probe_args = crate::publish::quote_browser_args(
@@ -2208,9 +2211,10 @@ fn quote_owned_leftover(bin: &str, runner: &dyn crate::io::CommandRunner) -> Str
             Duration::from_secs(15),
         );
         if let Ok(output) = queried
-            && output.status == 0 {
-                tabs += crate::publish::quote_tab_count(&output.stdout).unwrap_or(0);
-            }
+            && output.status == 0
+        {
+            tabs += crate::publish::quote_tab_count(&output.stdout).unwrap_or(0);
+        }
     }
     format!(
         "owned group OpenCLI Browser groups {} tabs {tabs} · session list is not chrome clean",
@@ -2874,19 +2878,20 @@ impl Publisher for OpenCliPublisher {
                         call_started.elapsed().as_millis()
                     ));
                     if reply_to.is_none()
-                        && let Some(id) = self.confirmed_post_on_timeline(part) {
-                            crate::publish::log_action(
-                                kind,
-                                "reconcile",
-                                &[("ack", "confirmed"), ("new_id", &id)],
-                            );
-                            let note = if media.is_empty() {
-                                String::new()
-                            } else {
-                                format!(" with {} image(s)", media.len())
-                            };
-                            return Ok(format!("Posted {id}{note}"));
-                        }
+                        && let Some(id) = self.confirmed_post_on_timeline(part)
+                    {
+                        crate::publish::log_action(
+                            kind,
+                            "reconcile",
+                            &[("ack", "confirmed"), ("new_id", &id)],
+                        );
+                        let note = if media.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" with {} image(s)", media.len())
+                        };
+                        return Ok(format!("Posted {id}{note}"));
+                    }
                     crate::publish::log_action(kind, "timeout", &[("ack", "pending")]);
                     return Err(write_timeout_error(error, "posting", budget));
                 }
@@ -2919,17 +2924,17 @@ impl Publisher for OpenCliPublisher {
             }
             Err(error) => {
                 if reply_to.is_none()
-                    && let Some(id) = self
-                        .confirmed_post_on_timeline(parts.last().map_or("", String::as_str))
-                    {
-                        write_perf_line("write post proof=reconciled");
-                        crate::publish::log_action(
-                            kind,
-                            "reconcile",
-                            &[("ack", "confirmed"), ("new_id", &id)],
-                        );
-                        return Ok(format!("Posted {id}{media_note}"));
-                    }
+                    && let Some(id) =
+                        self.confirmed_post_on_timeline(parts.last().map_or("", String::as_str))
+                {
+                    write_perf_line("write post proof=reconciled");
+                    crate::publish::log_action(
+                        kind,
+                        "reconcile",
+                        &[("ack", "confirmed"), ("new_id", &id)],
+                    );
+                    return Ok(format!("Posted {id}{media_note}"));
+                }
                 write_perf_line("write post proof=rejected");
                 crate::publish::log_action(kind, "ack", &[("ack", "rejected"), ("new_id", "none")]);
                 Err(error)

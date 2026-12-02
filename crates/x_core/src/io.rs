@@ -949,10 +949,10 @@ pub fn resolve_redirect(url: &str) -> Option<String> {
     let mut current = url.to_string();
     for _ in 0..6 {
         // HEAD first (no body download); fall back to GET if HEAD is refused.
-        let response = agent
-            .head(&current)
-            .call()
-            .or_else(|_| agent.get(&current).call());
+        let response = match agent.head(&current).call() {
+            ok @ Ok(_) => ok,
+            Err(_) => agent.get(&current).call(),
+        };
         match response {
             Ok(response) if (300..400).contains(&response.status()) => {
                 let location = response.header("location")?;

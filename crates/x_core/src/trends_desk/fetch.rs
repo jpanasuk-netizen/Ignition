@@ -3,10 +3,10 @@
 //! Searches go through the existing command runner as an argument vector.
 //! There is no shell, no `x.exe`, no paid API, and no mock-fixture success.
 
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -472,12 +472,7 @@ fn run_opencli_bg_json(
     budget: Duration,
 ) -> Result<String, String> {
     let profile = desk_profile();
-    let output = runner.run_env(
-        bin,
-        args,
-        &[("OPENCLI_PROFILE", profile.as_str())],
-        budget,
-    )?;
+    let output = runner.run_env(bin, args, &[("OPENCLI_PROFILE", profile.as_str())], budget)?;
     if output.status != 0 {
         let combined = format!("{}\n{}", output.stdout, output.stderr);
         return Err(shorten(&redact_secrets(&humanize_error(&combined))));
@@ -497,7 +492,10 @@ fn post_status_url_from_stdout(stdout: &str) -> Option<String> {
     let value = super::parse::parse_json_blob(stdout).ok()?;
     let data = super::parse::unwrap_opencli_data(value).ok()?;
     let node = data.get("data").unwrap_or(&data);
-    let node = node.as_array().and_then(|rows| rows.first()).unwrap_or(node);
+    let node = node
+        .as_array()
+        .and_then(|rows| rows.first())
+        .unwrap_or(node);
     if let Some(url) = node.get("url").and_then(|item| item.as_str())
         && url.starts_with("http")
     {
@@ -611,8 +609,9 @@ pub fn post_tweet_opencli(
             Ok(stdout) => stdout,
             Err(error) if is_transient_selector_error(&error) => {
                 std::thread::sleep(Duration::from_millis(1500));
-                run_opencli_bg_json(bin, runner, &args, budget)
-                    .map_err(|again| format!("{again} (retried once after the compose box missed)"))?
+                run_opencli_bg_json(bin, runner, &args, budget).map_err(|again| {
+                    format!("{again} (retried once after the compose box missed)")
+                })?
             }
             Err(error) => return Err(error),
         };
@@ -1065,7 +1064,10 @@ mod tests {
         assert!(error.contains("Part 1 of 3 posted"), "{error}");
         assert!(error.contains("NOT sent"), "{error}");
         assert!(error.contains("duplicate"), "{error}");
-        assert!(error.contains("{\"ok\":true}"), "reply snippet included: {error}");
+        assert!(
+            error.contains("{\"ok\":true}"),
+            "reply snippet included: {error}"
+        );
     }
 
     /// A compose-box miss is transient and gets one automatic retry; other
@@ -1076,9 +1078,7 @@ mod tests {
             "error: selector not found: [data-testid='tweetTextArea_0']"
         ));
         assert!(is_transient_selector_error("Selector Not Found: thing"));
-        assert!(!is_transient_selector_error(
-            "error: rate limit exceeded"
-        ));
+        assert!(!is_transient_selector_error("error: rate limit exceeded"));
         assert!(!is_transient_selector_error(""));
     }
 
@@ -1115,11 +1115,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let runner = ScriptedRunner::new();
         let own_url = "https://x.com/example_user_a/status/1000000000000000001";
-        runner.script(
-            "opencli",
-            &["twitter", "thread"],
-            envelope(sample_posts()),
-        );
+        runner.script("opencli", &["twitter", "thread"], envelope(sample_posts()));
         let desk =
             OpenCliDesk::new(&config(dir.path()), Arc::new(runner.clone())).with_hermes_dir(None);
         let cancel = AtomicBool::new(false);
@@ -1133,7 +1129,10 @@ mod tests {
         let (_program, args) = &calls[0];
         assert_eq!(args[0], "twitter");
         assert_eq!(args[1], "thread");
-        assert!(args.windows(2).any(|pair| pair == ["--window", "background"]));
+        assert!(
+            args.windows(2)
+                .any(|pair| pair == ["--window", "background"])
+        );
     }
 
     /// A thread that does not show our reply yet is `Ok(None)`, not an error.
@@ -1141,11 +1140,7 @@ mod tests {
     fn fetch_post_metrics_returns_none_when_the_thread_lacks_our_reply() {
         let dir = tempfile::tempdir().unwrap();
         let runner = ScriptedRunner::new();
-        runner.script(
-            "opencli",
-            &["twitter", "thread"],
-            envelope(sample_posts()),
-        );
+        runner.script("opencli", &["twitter", "thread"], envelope(sample_posts()));
         let desk =
             OpenCliDesk::new(&config(dir.path()), Arc::new(runner.clone())).with_hermes_dir(None);
         let found = desk
@@ -1202,7 +1197,10 @@ mod tests {
         let (_program, args) = &calls[0];
         assert_eq!(args[0], "twitter");
         assert_eq!(args[1], "search");
-        assert!(args.windows(2).any(|pair| pair == ["--window", "background"]));
+        assert!(
+            args.windows(2)
+                .any(|pair| pair == ["--window", "background"])
+        );
     }
 
     #[test]
@@ -1211,7 +1209,10 @@ mod tests {
             short_links("read more https://t.co/XyZ. and https://t.co/XyZ"),
             vec!["https://t.co/XyZ"]
         );
-        assert_eq!(short_links("see (https://t.co/AbC)"), vec!["https://t.co/AbC"]);
+        assert_eq!(
+            short_links("see (https://t.co/AbC)"),
+            vec!["https://t.co/AbC"]
+        );
         assert!(short_links("https://example.com/x and x.com/y").is_empty());
         assert!(short_links("no links here").is_empty());
     }

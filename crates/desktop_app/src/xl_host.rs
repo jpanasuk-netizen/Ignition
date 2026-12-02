@@ -1,4 +1,4 @@
-﻿//! Place Ignition against Termy X, or on the right half of the monitor.
+//! Place Ignition against Termy X, or on the right half of the monitor.
 
 use gpui_kit::{App, Window, px, size};
 
@@ -78,14 +78,15 @@ pub(crate) fn monitor_rect(window: &Window, cx: &App) -> WindowRect {
 }
 
 pub(crate) fn monitor_rect_app(cx: &App) -> WindowRect {
-    cx.displays()
-        .first()
-        .map_or(WindowRect {
+    cx.displays().first().map_or(
+        WindowRect {
             x: 0.0,
             y: 0.0,
             width: 3440.0,
             height: 1440.0,
-        }, |display| rect_from_bounds(display.visible_bounds()))
+        },
+        |display| rect_from_bounds(display.visible_bounds()),
+    )
 }
 
 fn rect_from_bounds(bounds: gpui_kit::Bounds<gpui_kit::Pixels>) -> WindowRect {

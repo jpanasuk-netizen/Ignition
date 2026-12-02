@@ -13,7 +13,7 @@ use crate::trends_desk::{TrendsDesk, button};
 
 pub(crate) enum LinkedLoad {
     Loading { url: String },
-    Ready { post: SourcePost },
+    Ready { post: Box<SourcePost> },
     Failed { url: String, error: String },
 }
 
@@ -21,7 +21,7 @@ impl TrendsDesk {
     /// Every post the window can act on: the columns plus the opened link.
     pub(crate) fn all_posts(&self) -> impl Iterator<Item = &SourcePost> + '_ {
         let linked = match &self.linked {
-            Some(LinkedLoad::Ready { post }) => Some(post),
+            Some(LinkedLoad::Ready { post }) => Some(post.as_ref()),
             _ => None,
         };
         self.columns
@@ -62,7 +62,9 @@ impl TrendsDesk {
                         desk.action_note =
                             format!("Opened @{}'s post. Nothing was posted.", post.author);
                         desk.selected = Some(format!("take:{}", post.id));
-                        desk.linked = Some(LinkedLoad::Ready { post });
+                        desk.linked = Some(LinkedLoad::Ready {
+                            post: Box::new(post),
+                        });
                     }
                     Err((link, error)) => {
                         desk.action_note = format!("Could not open the post: {error}");

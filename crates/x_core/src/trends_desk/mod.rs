@@ -5,6 +5,7 @@
 //! write a fixture success. Publishing stays on the existing confirm path.
 
 mod agents;
+mod attention;
 mod autoscroll;
 mod brand_playbook;
 mod cards;
@@ -30,13 +31,12 @@ mod repost;
 mod retry;
 pub mod rewrite;
 mod sent;
+mod signal_weights;
 mod snap;
 mod store;
 mod take_hist;
 mod take_steer;
 mod takes;
-mod attention;
-mod signal_weights;
 mod viral_hooks;
 mod viral_operator;
 
@@ -50,6 +50,11 @@ pub use agents::{
     reply_prompt, resolve_hermes_key, resolve_launch, seed_agent_block, take_log_line,
     variants_from_draft, vyce_auth, vyce_complete, vyce_direct_auth, vyce_request,
     write_hermes_settings,
+};
+pub use attention::{
+    AttentionCue, AttentionStudy, HOOK_FRAMES, SOURCE_LABEL as ATTENTION_SOURCE,
+    SOURCE_URL as ATTENTION_URL, STUDIES as ATTENTION_STUDIES, attention_cues, cues_covered,
+    image_attention_line, repetition_note,
 };
 pub use autoscroll::{
     AutoScroll, DEAD_ZONE, HOLD_MOVE, MARKER_SIZE, PANE_AGENT, PANE_BOARD, PANE_BODY, PANE_FEED,
@@ -145,6 +150,11 @@ pub use retry::{
     vyce_busy_line,
 };
 pub use sent::{chicago_offset_secs, chicago_ymd, sent_today_and_total};
+pub use signal_weights::{
+    DraftSurface, GuardFlag, GuardKind, PENALTIES, POSITIVE, PRE_POST_QUESTIONS, RefSignal,
+    SOURCE_LABEL, SOURCE_URL, VIDEO_NOTES, guardrail_flags, like_gap_line, looks_like_video,
+    mutual_reply_line, reply_coaching, signal_rows,
+};
 pub use snap::{
     SeenWindow, Snap, SnapSource, WindowRect, WriteGate, XlArea, area_gate, attach_plan,
     clamp_outer, is_termy_x_title, pick_termy_host, snap_beside, snap_tracked, termy_areas,
@@ -174,15 +184,6 @@ pub use takes::{
     provider_kind, provider_label, provider_model, resume_takes, retain_grok_jobs, run_take_chain,
     run_take_chain_with, settle_variants, specific_transport_error, take_chain_order, take_spawns,
     takes_halted, verify_status, with_grok_stub,
-};
-pub use attention::{
-    STUDIES as ATTENTION_STUDIES, AttentionCue, AttentionStudy, HOOK_FRAMES, SOURCE_LABEL as ATTENTION_SOURCE,
-    attention_cues, cues_covered, image_attention_line, repetition_note,
-};
-pub use signal_weights::{
-    PENALTIES, POSITIVE, PRE_POST_QUESTIONS, SOURCE_LABEL, SOURCE_URL, VIDEO_NOTES, DraftSurface,
-    GuardFlag, GuardKind, RefSignal, guardrail_flags, like_gap_line, looks_like_video,
-    mutual_reply_line, reply_coaching, signal_rows,
 };
 pub use viral_hooks::{
     HookGuard, VIRAL_HOOKS, ViralHook, active_take_hook, bind_take_hook, bind_take_hook_for_post,

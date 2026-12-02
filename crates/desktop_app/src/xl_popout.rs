@@ -33,7 +33,8 @@ impl TrendsDesk {
         let generating = self.take_generating;
         let draft_text = self
             .reply_edit
-            .as_ref().map_or_else(|| pop.draft.clone(), |editor| editor.text.clone());
+            .as_ref()
+            .map_or_else(|| pop.draft.clone(), |editor| editor.text.clone());
         let waiting = termy_x::trends_desk::reply_needs_a_take(&draft_text);
         let streaming = generating && waiting && !self.stream_take.is_empty();
         let shown = if streaming {
@@ -70,21 +71,26 @@ impl TrendsDesk {
             tools = tools.child(variant_chip(panel_tone_name(tone), index, cx));
         }
         tools = tools.child(self.hook_cycle_chip(cx));
-        tools = tools.child(box_button("desk-spin-post", "Spin → Post", cx, |this, cx| {
-            let Some(id) = this.popout.as_ref().map(|pop| pop.card_id.clone()) else {
-                return;
-            };
-            let seed = this
-                .reply_edit
-                .as_ref()
-                .map(|editor| editor.text.clone())
-                .or_else(|| this.popout.as_ref().map(|pop| pop.draft.clone()))
-                .unwrap_or_default();
-            let post = this.all_posts().find(|post| post.id == id).cloned();
-            if let Some(post) = post {
-                this.open_studio_from_post(&post, false, &seed, cx);
-            }
-        }));
+        tools = tools.child(box_button(
+            "desk-spin-post",
+            "Spin → Post",
+            cx,
+            |this, cx| {
+                let Some(id) = this.popout.as_ref().map(|pop| pop.card_id.clone()) else {
+                    return;
+                };
+                let seed = this
+                    .reply_edit
+                    .as_ref()
+                    .map(|editor| editor.text.clone())
+                    .or_else(|| this.popout.as_ref().map(|pop| pop.draft.clone()))
+                    .unwrap_or_default();
+                let post = this.all_posts().find(|post| post.id == id).cloned();
+                if let Some(post) = post {
+                    this.open_studio_from_post(&post, false, &seed, cx);
+                }
+            },
+        ));
         if status.contains("pick another provider") {
             tools = tools.child(box_button("desk-switch-grok", "Grok", cx, |this, cx| {
                 this.choose_provider("grok", cx);
@@ -249,7 +255,10 @@ impl TrendsDesk {
             .child(left);
         if post.visible {
             bottom = bottom.child(crate::xl_reply_text::pink_post(
-                post.label, post.enabled, handle, cx,
+                post.label,
+                post.enabled,
+                handle,
+                cx,
             ));
         }
 
@@ -516,10 +525,8 @@ impl TrendsDesk {
         if let Some(pop) = self.popout.as_mut() {
             pop.draft = text.clone();
             let id = pop.card_id.clone();
-            self.card_replies.insert(
-                id,
-                termy_x::trends_desk::ReplyPhase::Editing { text },
-            );
+            self.card_replies
+                .insert(id, termy_x::trends_desk::ReplyPhase::Editing { text });
         }
         self.reply_edit = Some(editor);
         self.persist_open_reply();
@@ -919,7 +926,9 @@ impl TrendsDesk {
                 provider: self.settings.take_provider.clone(),
                 tone: tone.to_string(),
             };
-            self.pack.current_takes.insert(id.to_string(), saved.clone());
+            self.pack
+                .current_takes
+                .insert(id.to_string(), saved.clone());
             let now = termy_x::time::unix_now();
             termy_x::trends_desk::db::save_take(&self.data_root, id, &saved, now);
             termy_x::trends_desk::db::save_current(&self.data_root, id, &saved, now);
@@ -983,9 +992,10 @@ impl TrendsDesk {
             self.take_banner = banner.clone();
             self.action_note = banner;
             if let Some(pop) = self.popout.as_mut().filter(|pop| pop.card_id == id)
-                && pop.draft == termy_x::trends_desk::DRAFTING_PLACEHOLDER {
-                    pop.draft.clear();
-                }
+                && pop.draft == termy_x::trends_desk::DRAFTING_PLACEHOLDER
+            {
+                pop.draft.clear();
+            }
             self.reply_edit = Some(termy_x::draft_edit::ReplyEditor::new(""));
             return;
         }
@@ -1214,8 +1224,9 @@ impl TrendsDesk {
                         desk.pack.receipts.push(mark);
                         desk.save_pack_file();
                         if result.is_ok() {
-                            let link = termy_x::trends_desk::reply_link(result.as_deref().unwrap_or(""))
-                                .unwrap_or_else(|| receipt_url.clone());
+                            let link =
+                                termy_x::trends_desk::reply_link(result.as_deref().unwrap_or(""))
+                                    .unwrap_or_else(|| receipt_url.clone());
                             let own_id = termy_x::trends_desk::status_id_from_url(&link)
                                 .unwrap_or_else(|| parent_id.clone());
                             desk.record_send(

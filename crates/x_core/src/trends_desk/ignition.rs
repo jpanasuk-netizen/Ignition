@@ -141,7 +141,12 @@ fn reply_window(post: &SourcePost) -> f64 {
 
 /// Today's five: hot *and* still worth joining. Replied, future, stale and
 /// dead posts are excluded.
-pub fn rank_replies(posts: &[SourcePost], replied: &[String], now: i64, max: usize) -> Vec<ReplyPick> {
+pub fn rank_replies(
+    posts: &[SourcePost],
+    replied: &[String],
+    now: i64,
+    max: usize,
+) -> Vec<ReplyPick> {
     let mut scored: Vec<(f64, ReplyPick)> = Vec::new();
     for post in posts {
         if replied.iter().any(|id| id == &post.id) {

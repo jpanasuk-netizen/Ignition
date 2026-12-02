@@ -6,7 +6,9 @@ use std::io::{Read, Write};
 use std::process::{Child, ChildStdin, Command};
 use std::sync::{Arc, Mutex};
 
-use gpui_kit::{Context, InteractiveElement, IntoElement, ParentElement, SharedString, Styled, div, px, rgb};
+use gpui_kit::{
+    Context, InteractiveElement, IntoElement, ParentElement, SharedString, Styled, div, px, rgb,
+};
 use termy_x::io::Http;
 
 use crate::trends_desk::TrendsDesk;
@@ -398,11 +400,12 @@ impl TrendsDesk {
         self.config.hermes_model = self.hermes_model_text.trim().to_string();
         self.config.hermes_api_key = self.hermes_key_text.trim().to_string();
         if self.writable
-            && let Err(error) = std::fs::write(&path, next) {
-                self.draft_note = format!("Hermes settings stayed in this window: {error}");
-                cx.notify();
-                return;
-            }
+            && let Err(error) = std::fs::write(&path, next)
+        {
+            self.draft_note = format!("Hermes settings stayed in this window: {error}");
+            cx.notify();
+            return;
+        }
         self.draft_note = "Saved Hermes settings in Ignition. The key is not logged.".into();
         self.probe_hermes_models(cx);
         cx.notify();
@@ -598,10 +601,11 @@ impl TrendsDesk {
                 if let Some(pop) = desk.popout.as_mut().filter(|pop| pop.card_id == card) {
                     pop.variants = lines;
                     if let Some(first) = pop.variants.first().cloned()
-                        && pop.draft.trim().is_empty() {
-                            pop.draft = first.clone();
-                            desk.pop_caret = termy_x::draft_edit::DraftCaret::at_end(first.len());
-                        }
+                        && pop.draft.trim().is_empty()
+                    {
+                        pop.draft = first.clone();
+                        desk.pop_caret = termy_x::draft_edit::DraftCaret::at_end(first.len());
+                    }
                 }
                 if notice.is_empty() {
                     desk.draft_note = format!(
@@ -612,9 +616,10 @@ impl TrendsDesk {
                     desk.draft_note = notice.clone();
                 }
                 if let Some(pane) = desk.agent_pane.as_mut()
-                    && !notice.is_empty() {
-                        pane.notice = notice;
-                    }
+                    && !notice.is_empty()
+                {
+                    pane.notice = notice;
+                }
                 cx.notify();
             });
         })

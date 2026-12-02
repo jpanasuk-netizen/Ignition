@@ -61,9 +61,7 @@ pub fn brief(root: &Path, now: i64) -> IgnitionBrief {
 }
 
 /// The first Content Map idea, if the map has any.
-fn first_content_map_idea(
-    map: &crate::trends_desk::dankoe::ContentMap,
-) -> Option<super::PostIdea> {
+fn first_content_map_idea(map: &crate::trends_desk::dankoe::ContentMap) -> Option<super::PostIdea> {
     for topic in &map.topics {
         for sub in &topic.subtopics {
             if let Some(idea) = sub.ideas.first() {
@@ -146,19 +144,25 @@ fn did_it_work(
         });
     }
 
-    out.best_hour = mc_schema::best_times(root, "", 1).first().map(|(_, hour, _)| *hour as u8);
+    out.best_hour = mc_schema::best_times(root, "", 1)
+        .first()
+        .map(|(_, hour, _)| *hour as u8);
     out.series = super::day_series(daily, today, 14);
     out
 }
 
 /// The single best-performing published post by latest views.
+#[allow(dead_code)]
 pub fn top_post(root: &Path) -> Option<TopPost> {
     let mut best: Option<TopPost> = None;
     for (card_id, url, _, _) in mc_schema::published_since(root, 0) {
         let Some((_, latest, _)) = mc_schema::metric_growth(root, &card_id) else {
             continue;
         };
-        if best.as_ref().is_none_or(|have| (latest as u64) > have.views) {
+        if best
+            .as_ref()
+            .is_none_or(|have| (latest as u64) > have.views)
+        {
             best = Some(TopPost {
                 card_id,
                 url,

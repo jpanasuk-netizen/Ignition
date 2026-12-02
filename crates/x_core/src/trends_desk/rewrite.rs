@@ -99,7 +99,10 @@ pub fn normalize_for_duplicate(text: &str) -> String {
                 out.push(' ');
                 last_space = true;
             }
-        } else if matches!(ch, '.' | ',' | '!' | '?' | ';' | ':' | '"' | '\'' | '—' | '–') {
+        } else if matches!(
+            ch,
+            '.' | ',' | '!' | '?' | ';' | ':' | '"' | '\'' | '—' | '–'
+        ) {
             // Punctuation does not make a duplicate different.
         } else {
             out.push(ch);
@@ -112,10 +115,7 @@ pub fn normalize_for_duplicate(text: &str) -> String {
 /// The earlier published/drafted text this candidate duplicates, if any.
 /// Exact after normalization, or the candidate repeats the first 80
 /// characters of something already sent — X blocks both.
-pub fn find_duplicate<'a>(
-    candidate: &str,
-    existing: &'a [(String, String)],
-) -> Option<&'a str> {
+pub fn find_duplicate<'a>(candidate: &str, existing: &'a [(String, String)]) -> Option<&'a str> {
     let needle = normalize_for_duplicate(candidate);
     if needle.len() < 10 {
         return None;
@@ -131,7 +131,7 @@ pub fn find_duplicate<'a>(
             .count();
         let shorter = hay.chars().count().min(needle.chars().count());
         let same = hay == needle || (shared >= 80 && shorter >= 80);
-        same.then(|| where_seen.as_str())
+        same.then_some(where_seen.as_str())
     })
 }
 
@@ -151,7 +151,10 @@ mod tests {
         assert!(punch.contains("punchier"));
         assert!(punch.contains("Smart"), "default tone applies");
         let long = rewrite_prompt(RewriteKind::ThreadToLong, "a\n---\nb", "", "");
-        assert!(long.contains("---"), "thread merge prompt mentions the breaks");
+        assert!(
+            long.contains("---"),
+            "thread merge prompt mentions the breaks"
+        );
     }
 
     #[test]
@@ -180,7 +183,10 @@ mod tests {
             "punctuation and spacing do not hide a duplicate"
         );
         assert!(find_duplicate("A completely different post about law", &existing).is_none());
-        assert!(find_duplicate("short", &existing).is_none(), "too short to judge");
+        assert!(
+            find_duplicate("short", &existing).is_none(),
+            "too short to judge"
+        );
         // Repeating the first 80 characters of a sent post is also a duplicate.
         let long = "This is the opening line of a longer post that keeps going and going and then it ends.".to_string();
         let existing = vec![(long.clone(), "sent".to_string())];
