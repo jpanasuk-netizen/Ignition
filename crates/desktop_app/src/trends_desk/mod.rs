@@ -51,6 +51,8 @@ pub(crate) enum Field {
     StudioIdea,
     StudioNotes,
     StudioBody,
+    /// One chip on the Equation tab. The keystrokes stay in memory until typing pauses.
+    OperatorLine,
 }
 
 pub(crate) struct ColumnUi {
@@ -492,6 +494,12 @@ impl TrendsDesk {
                     });
                     if desk.dk.map_dirty && !typing_map {
                         desk.flush_map_if_dirty();
+                    }
+                    let typing_operator = desk.dk.operator_dirty_since.is_some_and(|since| {
+                        now.duration_since(since) < std::time::Duration::from_millis(1200)
+                    });
+                    if desk.dk.operator_dirty && !typing_operator {
+                        desk.flush_operator_if_dirty();
                     }
                     if desk.studio.publishing {
                         desk.caret_blink_on = true;
@@ -1393,6 +1401,12 @@ impl TrendsDesk {
             self.field = None;
             return;
         }
+        if key == "enter" && self.field == Some(Field::OperatorLine) {
+            self.flush_operator_if_dirty();
+            self.field = None;
+            cx.notify();
+            return;
+        }
         let Some(field) = self.field else {
             return;
         };
@@ -1400,8 +1414,9 @@ impl TrendsDesk {
     }
 
     pub(crate) fn nav(&mut self, nav: Nav, cx: &mut Context<Self>) {
-        // Leaving the Ideas tab flushes any pending Point A/B edits.
+        // Leaving a tab flushes pending keystrokes. Neither write is per character.
         self.flush_map_if_dirty();
+        self.flush_operator_if_dirty();
         if self.popout.as_ref().is_some_and(|pop| pop.open) {
             self.close_popout();
         }
@@ -1555,6 +1570,7 @@ impl Render for TrendsDesk {
                             Surface::ContentMap => self.content_map_view(cx),
                             Surface::Vault => self.vault_view(cx),
                             Surface::Playbook => self.playbook_view(cx),
+                            Surface::Operator => self.operator_view(width, cx),
                             Surface::Settings => self.settings_view(cx),
                         });
                     body

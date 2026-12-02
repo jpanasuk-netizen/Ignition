@@ -13,6 +13,7 @@ use termy_x::draft_edit::{Motion, ReplyEditor, ReplyLayout};
 use termy_x::trends_desk::{
     PostMethod, SourcePost, StudioQuality, StudioRequest, Surface, TakeProvider, VaultEntry,
     analyze_post_quality, cycle_hook_id, detect_opencli_handle, hook_by_id, hook_row_label,
+    presentation_read,
     parse_studio_variants, post_tweet_opencli, run_plain_prompt_with_provider, split_thread_parts,
     studio_hooks_pack_prompt, studio_post_prompt, studio_sharpen_prompt, within_termy_x_config,
 };
@@ -1159,7 +1160,25 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
                             _ => "Ben Chan Hook: optional — click Hook selector above to frame an opener.".into(),
                         }),
                 )
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(TX_SECONDARY))
+                        .whitespace_normal()
+                        .child(presentation_read(&s.editor.text).line(s.editor.text.trim().is_empty())),
+                )
         };
+        let audience = self.dk.operator.profile.audience.trim();
+        if !audience.is_empty() {
+            let shown: String = audience.chars().take(90).collect();
+            coach = coach.child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(TX_SECONDARY))
+                    .whitespace_normal()
+                    .child(format!("Writing for: {shown}")),
+            );
+        }
         for tip in &quality.tips {
             coach = coach.child(
                 div()
@@ -1523,6 +1542,7 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
             Field::StudioIdea => &self.studio.idea,
             Field::StudioNotes => &self.studio.notes,
             Field::StudioBody => return None,
+            Field::OperatorLine => &self.dk.operator_draft,
         })
     }
 
@@ -1552,6 +1572,7 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
             Field::StudioIdea => &mut self.studio.idea,
             Field::StudioNotes => &mut self.studio.notes,
             Field::StudioBody => return None,
+            Field::OperatorLine => &mut self.dk.operator_draft,
         })
     }
 
@@ -1565,13 +1586,10 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
             && let Some(target) = self.active_field_mut(field)
         {
             let clean: String = text.chars().filter(|ch| *ch != '\r' && *ch != '\n').collect();
-            let cap: usize = if matches!(
-                field,
-                Field::StudioIdea | Field::StudioNotes | Field::StudioTopic
-            ) {
-                1000
-            } else {
-                240
+            let cap: usize = match field {
+                Field::StudioIdea | Field::StudioNotes | Field::StudioTopic => 1000,
+                Field::OperatorLine => 280,
+                _ => 240,
             };
             let take = cap.saturating_sub(target.chars().count());
             target.extend(clean.chars().take(take));
@@ -1676,13 +1694,10 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
         let Some(target) = self.active_field_mut(field) else {
             return false;
         };
-        let cap: usize = if matches!(
-            field,
-            Field::StudioIdea | Field::StudioNotes | Field::StudioTopic
-        ) {
-            1000
-        } else {
-            240
+        let cap: usize = match field {
+            Field::StudioIdea | Field::StudioNotes | Field::StudioTopic => 1000,
+            Field::OperatorLine => 280,
+            _ => 240,
         };
         if key == "backspace" {
             target.pop();

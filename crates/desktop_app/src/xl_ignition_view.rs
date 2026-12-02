@@ -318,6 +318,7 @@ impl TrendsDesk {
                         cx.listener(|this, _, _, cx| this.refresh_ignition(cx)),
                     )),
             )
+            .child(self.equation_strip(cx))
             // ── 1. today's post ───────────────────────────────────────────
             .child(heading("1 · POST SOMETHING"))
             .child(match &brief.idea {

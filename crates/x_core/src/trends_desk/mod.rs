@@ -17,12 +17,12 @@ mod fetch;
 mod grok_take;
 mod growth;
 mod hermes_draft;
+pub mod ignition;
 mod lifecycle;
 mod linked;
 mod log;
-mod media;
-pub mod ignition;
 pub mod mc_schema;
+mod media;
 mod pack;
 mod parse;
 pub mod post_studio;
@@ -36,6 +36,7 @@ mod take_hist;
 mod take_steer;
 mod takes;
 mod viral_hooks;
+mod viral_operator;
 
 pub use agents::{
     AgentPane, DraftRoute, HERMES_BASE, HERMES_HEALTH_PATH, HERMES_MODEL, HERMES_VYCE_LABEL,
@@ -52,6 +53,10 @@ pub use autoscroll::{
     AutoScroll, DEAD_ZONE, HOLD_MOVE, MARKER_SIZE, PANE_AGENT, PANE_BOARD, PANE_BODY, PANE_FEED,
     PANE_LINK, PANE_ROOT, SPEED_PER_PX, TICK_MS, WHEEL_LINE_PX, clamp_offset, pane_ids,
     wheel_delta,
+};
+pub use brand_playbook::{
+    BRAND_PLAYBOOK, PLAYBOOK_FILE, PlaybookProgress, PlaybookStep, load_playbook, playbook_file,
+    playbook_status_line, save_playbook,
 };
 pub use cards::{
     COMPANION_HEIGHT, COMPANION_WIDTH, DOCK_WIDTH, DRAFTING_PLACEHOLDER, DeskFrame, EditPopout,
@@ -132,6 +137,7 @@ pub use pack::{
 pub use parse::{
     ParseError, as_post_list, parse_json_blob, posts_from_stdout, unwrap_opencli_data,
 };
+pub use post_studio::*;
 pub use retry::{
     RETRY_BACKOFF, VYCE_RETRYING, bind_retry_notice, flatten_error, is_retryable, retry_result,
     vyce_busy_line,
@@ -167,16 +173,25 @@ pub use takes::{
     run_take_chain_with, settle_variants, specific_transport_error, take_chain_order, take_spawns,
     takes_halted, verify_status, with_grok_stub,
 };
-pub use brand_playbook::{
-    BRAND_PLAYBOOK, PLAYBOOK_FILE, PlaybookProgress, PlaybookStep, load_playbook, playbook_file,
-    playbook_status_line, save_playbook,
-};
-pub use post_studio::*;
 pub use viral_hooks::{
     HookGuard, VIRAL_HOOKS, ViralHook, active_take_hook, bind_take_hook, bind_take_hook_for_post,
     hook_by_id, hook_catalog_brief, hook_pattern_report, hook_picks_msg, hook_prompt_line,
     match_opening_hook, next_hook_id, opens_with_hook, parse_hook_ids, parse_hook_picks_msg,
     recommend_hooks, reply_hook_hint, resolve_hook, send_bound_hook,
+};
+pub use viral_operator::{
+    ANGLE_CAP, APPROVAL_LINE, Angle, AngleShape, CHANNEL_PRESETS, Channel, ChannelRole, DRAFT_ONLY,
+    DayReading, EQUATION, EquationFactors, Figure, FigureKind, FormatKind, FunnelJob,
+    IMAGE_WORD_CAP, ImportReport, MeasuredWeek, NextAction, OPERATOR_FILE, OUTLIER_MULTIPLE,
+    OperatorBoard, Outlier, OutlierRead, PRESENTATION_KEYS, PRIMARY_CAP, Package, Presentation,
+    PresentationRead, Profile, ProofMode, ROI_RULE, SCALE_NOTE, STEPS, SkillKind, SkillPlan,
+    SkillRow, StepInfo, Strength, TITLE_SLOTS, TRIGGER_KEYS, TRIGGER_STACK_MIN, TeamMode,
+    TopicGroup, Triggers, VaultImport, WATCH_PLATFORMS, WATCHLIST_TARGET, WINNER_VERSIONS,
+    WatchAccount, WeeklyReview, draft_winner_versions, equation_factors, format_gaps, group_topics,
+    guess_headline, guess_summary, hand_run_block, image_brief_ok, image_brief_words, is_real_link,
+    is_sunday, load_operator, measured_headline, measured_summary, next_action, operator_columns,
+    operator_file, parse_count, presentation_read, read_outlier, review_from_days, save_operator,
+    step_ready, studio_seed, week_ending_sunday,
 };
 
 const SYNTHETIC_OPENCLI: &str = include_str!("synthetic_opencli.json");
