@@ -288,10 +288,7 @@ pub fn canonical_status_url(url: &str) -> Option<String> {
     let id = status_id(url)?;
     // Keep the author segment when the link has one ("<author>/status/<id>");
     // pro photo links include it and x.com needs it to resolve.
-    let before_status = url
-        .split("/status/")
-        .next()
-        .unwrap_or("");
+    let before_status = url.split("/status/").next().unwrap_or("");
     let author = before_status
         .rsplit('/')
         .find(|segment| !segment.is_empty())

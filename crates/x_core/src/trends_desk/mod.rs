@@ -15,6 +15,7 @@ pub mod db;
 mod desk_cmd;
 mod domain;
 mod fetch;
+pub mod formats;
 mod grok_take;
 mod growth;
 mod hermes_draft;
@@ -37,6 +38,7 @@ mod store;
 mod take_hist;
 mod take_steer;
 mod takes;
+pub mod viral_formats;
 mod viral_hooks;
 mod viral_operator;
 
@@ -93,9 +95,8 @@ pub use domain::{
     RunOutcome, SourcePost, StoredReport, Surface, Topic, VISIBLE_NAME, chicago_stamp,
     column_count_for_width, column_from_cache, column_from_outcome, column_loading,
     column_loading_keep, daily_due, default_search_source, default_sort, default_topics, diff_urls,
-    draft_text_from_title, filter_posts, fixture_column, idea_from, outcome_error,
+    draft_text_from_title, filter_posts, fixture_column, idea_from, is_pro_deck_url, outcome_error,
     reply_dry_run_args, search_query, shift_index, slug_id, surface_after_nav, topic_id_ok,
-    is_pro_deck_url,
 };
 pub use fetch::{
     DESK_PROFILE, DraftPrep, InspectedPost, InspectedReply, OpenCliDesk, SEARCH_TIMEOUT,
@@ -103,6 +104,7 @@ pub use fetch::{
     engage_opencli, handoff_draft_to_termy_x, post_reply_opencli, post_tweet_opencli,
     prepare_draft, prepare_draft_file, refuse_unsafe_cli_name, run_topics, search_args,
 };
+pub use formats::{FormatGuard, active_take_format, bind_take_format_for_post, reply_format_hint};
 pub use grok_take::{
     GrokModel, bind_grok_model, bind_grok_stream, parse_grok_models, refresh_grok_models,
     run_grok_prompt, take_cleared_grok_model,
@@ -132,15 +134,16 @@ pub use media::{
 pub use pack::{
     CardFilter, ComposerRead, DeskKey, HitItem, PAGE_BAR_H, PAGE_BAR_HIT, POSTED_BORDER_PX,
     PackFile, PostFace, ReplyMark, SavedTake, SearchEdit, TakeTone, append_take_draft,
-    apply_filters, card_is_posted, copied_mark, copy_all, copy_entry, delete_draft, desk_key,
-    distinct_variants, flip_variant, format_clock, format_post_time, heat_badge, heat_line,
-    heat_score, hud_line, load_pack, local_offset_secs, new_ids, next_click_reaches,
-    next_refresh_text, next_tone, page_after_key, panel_tone_name, panel_tones, post_button_text,
-    post_log_line, post_reply_label, posts_on_ctrl_enter, provider_drafts, quote_seed,
-    read_composer, refresh_due, refresh_is_search_only, remember_saved_take, remember_take,
-    replied_badge, reply_link, reply_receipt, rewrite_draft, save_pack, saved_drafts_label,
-    search_edit, search_label, search_page_name, sends_on_key, should_auto_refresh, sort_by_heat,
-    status_id, status_id_from_url, canonical_status_url, normalize_status_link,
+    apply_filters, canonical_status_url, card_is_posted, copied_mark, copy_all, copy_entry,
+    delete_draft, desk_key, distinct_variants, flip_variant, format_clock, format_post_time,
+    heat_badge, heat_line, heat_score, hud_line, load_pack, local_offset_secs, new_ids,
+    next_click_reaches, next_refresh_text, next_tone, normalize_status_link, page_after_key,
+    panel_tone_name, panel_tones, post_button_text, post_log_line, post_reply_label,
+    posts_on_ctrl_enter, provider_drafts, quote_seed, read_composer, refresh_due,
+    refresh_is_search_only, remember_saved_take, remember_take, replied_badge, reply_link,
+    reply_receipt, rewrite_draft, save_pack, saved_drafts_label, search_edit, search_label,
+    search_page_name, sends_on_key, should_auto_refresh, sort_by_heat, status_id,
+    status_id_from_url,
 };
 pub use parse::{
     ParseError, as_post_list, parse_json_blob, posts_from_stdout, unwrap_opencli_data,
@@ -185,6 +188,14 @@ pub use takes::{
     provider_kind, provider_label, provider_model, resume_takes, retain_grok_jobs, run_take_chain,
     run_take_chain_with, settle_variants, specific_transport_error, take_chain_order, take_spawns,
     takes_halted, verify_status, with_grok_stub,
+};
+pub use viral_formats::{
+    FormatBucket, MixTarget, PASCIO_MIX, ReplyContextGuard, ReplyWindowInfo, STANLEY_FORMATS,
+    STANLEY_REF_LABEL, StanleyFormat, VIBE_OPENER_WORDS, active_reply_context,
+    bind_take_reply_context, card_opportunity_badge, cycle_stanley_format, matches_watchlist,
+    original_post_rules_block, pick_stanley_format, post_age_secs, rank_posts_for_replies,
+    recommend_three_formats, reply_opportunity_score, reply_rules_block, reply_window_multiplier,
+    sort_ids_for_replies, stanley_by_number, stanley_for_bucket, stanley_row_label,
 };
 pub use viral_hooks::{
     HookGuard, VIRAL_HOOKS, ViralHook, active_take_hook, bind_take_hook, bind_take_hook_for_post,

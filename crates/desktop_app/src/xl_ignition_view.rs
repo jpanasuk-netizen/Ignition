@@ -198,8 +198,13 @@ impl TrendsDesk {
     /// One reply row: who, how fresh, how hot, the post, and what you can do.
     fn ignition_reply_row(&self, pick: &ReplyPick, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let write_url = pick.url.clone();
+        let write_id = pick.card_id.clone();
         let copy_url = pick.url.clone();
         let card_id = pick.card_id.clone();
+        let opp_badge = self
+            .all_posts()
+            .find(|post| post.id == pick.card_id)
+            .and_then(|post| self.opportunity_for(post));
         panel()
             .child(
                 div()
@@ -214,12 +219,16 @@ impl TrendsDesk {
                             .text_color(rgb(TX_PRIMARY))
                             .child(format!("@{}", pick.author)),
                     )
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(rgb(AC_GOLD))
-                            .child(format!("{} · {:.0}/h", age_label(pick.age_secs), pick.heat)),
-                    ),
+                    .child(div().text_size(px(11.0)).text_color(rgb(AC_GOLD)).child(
+                        match opp_badge {
+                            Some(badge) => format!(
+                                "{} · {:.0}/h · {badge}",
+                                age_label(pick.age_secs),
+                                pick.heat
+                            ),
+                            None => format!("{} · {:.0}/h", age_label(pick.age_secs), pick.heat),
+                        },
+                    )),
             )
             .child(
                 div()
@@ -240,7 +249,7 @@ impl TrendsDesk {
                         "Write reply",
                         true,
                         cx.listener(move |this, _, _, cx| {
-                            this.open_status_link(&write_url, cx);
+                            this.jump_to_reply(&write_id, &write_url, cx);
                         }),
                     ))
                     .child(button(

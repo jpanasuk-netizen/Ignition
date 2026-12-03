@@ -5,9 +5,10 @@ use gpui_kit::{
     Context, FontWeight, IntoElement, ParentElement, SharedString, Styled, div, px, rgb,
 };
 use termy_x::trends_desk::{
-    PRESENTATION_KEYS, SCALE_NOTE, SOURCE_LABEL, TRIGGER_KEYS, WATCH_PLATFORMS, group_topics,
-    hand_run_block, image_attention_line, image_brief_ok, image_brief_words, like_gap_line,
-    presentation_read, read_outlier, signal_rows, studio_seed,
+    PASCIO_MIX, PRESENTATION_KEYS, SCALE_NOTE, SOURCE_LABEL, STANLEY_REF_LABEL, TRIGGER_KEYS,
+    WATCH_PLATFORMS, group_topics, hand_run_block, image_attention_line, image_brief_ok,
+    image_brief_words, like_gap_line, presentation_read, read_outlier, recommend_three_formats,
+    signal_rows, studio_seed,
 };
 
 use super::super::super::design::*;
@@ -919,6 +920,22 @@ impl super::super::super::TrendsDesk {
             for line in signal_rows() {
                 card = card.child(muted(line));
             }
+            card = card.child(muted(STANLEY_REF_LABEL));
+            for fmt in recommend_three_formats(&self.settings.focus) {
+                card = card.child(muted(format!(
+                    "L92 #{} [{}]: {} — {}",
+                    fmt.number,
+                    fmt.bucket.label(),
+                    fmt.name,
+                    fmt.why_it_works
+                )));
+            }
+            let mix_line = PASCIO_MIX
+                .iter()
+                .map(|m| format!("{}% {}", m.share_pct, m.goal))
+                .collect::<Vec<_>>()
+                .join("  ·  ");
+            card = card.child(muted(format!("Pascio mix (L84 ref): {mix_line}")));
         }
         card.into_any_element()
     }

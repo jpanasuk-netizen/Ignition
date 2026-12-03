@@ -801,6 +801,15 @@ impl TrendsDesk {
         } else {
             None
         };
+        let now_unix = Self::now_unix();
+        let watch_handles: Vec<String> = self
+            .dk
+            .operator
+            .watchlist
+            .iter()
+            .map(|account| account.handle.clone())
+            .collect();
+        let is_watchlist = termy_x::trends_desk::matches_watchlist(&post.author, &watch_handles);
         self.take_epoch = self.take_epoch.wrapping_add(1);
         let epoch = self.take_epoch;
         if self.take_started.is_none() {
@@ -851,6 +860,17 @@ impl TrendsDesk {
                     &preferred,
                     chosen_hook,
                     &popping_tx,
+                );
+                let (_fmt_guard, fmt_msg) =
+                    termy_x::trends_desk::bind_take_format_for_post(&tone, &[], None);
+                if let Some(msg) = fmt_msg {
+                    let _ = popping_tx.send(msg);
+                }
+                let _reply_ctx = termy_x::trends_desk::bind_take_reply_context(
+                    &post,
+                    is_watchlist,
+                    now_unix,
+                    &tone,
                 );
                 let result = if fallback {
                     termy_x::trends_desk::run_take_fallback(

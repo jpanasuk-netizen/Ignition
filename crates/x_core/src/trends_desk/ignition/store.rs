@@ -105,7 +105,12 @@ fn today_replies(root: &Path, replied: &[String], now: i64) -> Vec<ReplyPick> {
     let Some(posts) = mc_schema::recent_posts(root, now - super::REPLY_MAX_AGE_SECS) else {
         return Vec::new();
     };
-    super::rank_replies(&posts, replied, now, 5)
+    let watchlist: Vec<String> = super::super::viral_operator::load_operator(root)
+        .watchlist
+        .into_iter()
+        .map(|account| account.handle)
+        .collect();
+    super::rank_replies_with_watchlist(&posts, replied, &watchlist, now, 5)
 }
 
 /// Yesterday's result, the 7-day deltas, the best hour and the top post.

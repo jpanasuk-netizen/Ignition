@@ -7,10 +7,11 @@ use gpui_kit::{
 };
 use termy_x::draft_edit::ReplyEditor;
 use termy_x::trends_desk::{
-    ATTENTION_SOURCE, DraftSurface, HOOK_FRAMES, PRE_POST_QUESTIONS, PostMethod, SOURCE_LABEL,
-    StudioQuality, VIDEO_NOTES, analyze_post_quality, attention_cues, cues_covered, cycle_hook_id,
-    guardrail_flags, hook_by_id, hook_row_label, like_gap_line, looks_like_video,
-    presentation_read, repetition_note, signal_rows,
+    ATTENTION_SOURCE, DraftSurface, FormatBucket, HOOK_FRAMES, PRE_POST_QUESTIONS, PostMethod,
+    SOURCE_LABEL, STANLEY_REF_LABEL, StudioQuality, VIDEO_NOTES, analyze_post_quality,
+    attention_cues, cues_covered, cycle_hook_id, cycle_stanley_format, guardrail_flags, hook_by_id,
+    hook_row_label, like_gap_line, looks_like_video, presentation_read, repetition_note,
+    signal_rows, stanley_by_number, stanley_row_label,
 };
 
 use super::super::{Field, button};
@@ -41,7 +42,7 @@ impl super::super::TrendsDesk {
         }
 
         let mut tone_row = div().flex().flex_wrap().items_center().gap(px(6.0));
-        for tone in ["Smart", "Spicy", "Funny", "Supportive"] {
+        for tone in ["Smart", "Spicy", "Funny", "Question", "Supportive"] {
             let active = s.tone.eq_ignore_ascii_case(tone);
             tone_row = tone_row.child(button(
                 SharedString::from(format!("studio-tone-{tone}")),
@@ -69,6 +70,48 @@ impl super::super::TrendsDesk {
                 s.hook_id.is_some(),
                 cx.listener(|this, _, _, cx| {
                     this.studio.hook_id = cycle_hook_id(this.studio.hook_id, 1);
+                    cx.notify();
+                }),
+            ));
+
+        let mut bucket_row = div().flex().flex_wrap().items_center().gap(px(6.0));
+        for &bucket in FormatBucket::ALL {
+            let active = s.format_bucket == bucket;
+            bucket_row = bucket_row.child(button(
+                SharedString::from(format!("studio-bucket-{}", bucket.id())),
+                bucket.label(),
+                active,
+                cx.listener(move |this, _, _, cx| {
+                    this.studio.format_bucket = bucket;
+                    if let Some(num) = this.studio.stanley_format
+                        && stanley_by_number(num)
+                            .is_some_and(|fmt| bucket != FormatBucket::Any && fmt.bucket != bucket)
+                    {
+                        this.studio.stanley_format = None;
+                    }
+                    cx.notify();
+                }),
+            ));
+        }
+        let active_bucket = s.format_bucket;
+        bucket_row = bucket_row
+            .child(button(
+                "studio-stanley-prev",
+                "‹",
+                false,
+                cx.listener(move |this, _, _, cx| {
+                    this.studio.stanley_format =
+                        cycle_stanley_format(active_bucket, this.studio.stanley_format, -1);
+                    cx.notify();
+                }),
+            ))
+            .child(button(
+                "studio-stanley-next",
+                stanley_row_label(active_bucket, s.stanley_format),
+                s.stanley_format.is_some(),
+                cx.listener(move |this, _, _, cx| {
+                    this.studio.stanley_format =
+                        cycle_stanley_format(active_bucket, this.studio.stanley_format, 1);
                     cx.notify();
                 }),
             ));
@@ -286,13 +329,18 @@ impl super::super::TrendsDesk {
                             div()
                                 .text_size(px(13.0))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(if quality.over_limit || quality.has_brackets {
-                                    AC_ERROR
-                                } else if pre.score >= 80 {
-                                    AC_OK
-                                } else {
-                                    AC_GOLD
-                                }))
+                                .text_color(rgb(
+                                    if quality.over_limit
+                                        || quality.has_brackets
+                                        || quality.has_guardrail_risk
+                                    {
+                                        AC_ERROR
+                                    } else if pre.score >= 80 {
+                                        AC_OK
+                                    } else {
+                                        AC_GOLD
+                                    },
+                                ))
                                 .child(headline),
                         )
                         .child(
@@ -307,7 +355,12 @@ impl super::super::TrendsDesk {
                         .text_size(px(12.0))
                         .text_color(rgb(TX_SECONDARY))
                         .whitespace_normal()
-                        .child(quality.dan_koe.marks()),
+                        .child(format!(
+                            "{}  ·  0.25s <=12w {}  ·  Save structure {}",
+                            quality.dan_koe.marks(),
+                            if quality.vibe_short_hook { "✓" } else { "trim" },
+                            if quality.save_ready { "✓" } else { "optional" }
+                        )),
                 )
                 .child(
                     div()
@@ -702,7 +755,7 @@ impl super::super::TrendsDesk {
                 if s.show_options {
                     "Hide options"
                 } else {
-                    "More options — idea, method, tone, hook"
+                    "More options — goal, idea, method, tone, hook"
                 },
                 s.show_options,
                 cx.listener(|this, _, _, cx| {
@@ -801,6 +854,23 @@ impl super::super::TrendsDesk {
                                     .child(s.method.short_help().to_string()),
                             )
                             .child(tone_row)
+                            .child(bucket_row)
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(rgb(TX_MUTED))
+                                    .whitespace_normal()
+                                    .child(match s.stanley_format.and_then(stanley_by_number) {
+                                        Some(fmt) => format!(
+                                            "{STANLEY_REF_LABEL} · #{}: {} — {}",
+                                            fmt.number, fmt.name, fmt.why_it_works
+                                        ),
+                                        None => format!(
+                                            "{STANLEY_REF_LABEL} · {}",
+                                            s.format_bucket.ref_benchmark()
+                                        ),
+                                    }),
+                            )
                             .children(
                                 s.hook_id
                                     .and_then(hook_by_id)

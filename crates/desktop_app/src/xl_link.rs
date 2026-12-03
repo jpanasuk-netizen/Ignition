@@ -37,6 +37,7 @@ impl TrendsDesk {
             cx.notify();
             return;
         };
+        self.surface = termy_x::trends_desk::Surface::Columns;
         self.board = "link".into();
         self.selected = None;
         self.palette = false;
@@ -79,6 +80,27 @@ impl TrendsDesk {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Jump from Today's reply pick straight to the card's inline reply composer,
+    /// switching surface to Columns and falling back to loading the status URL.
+    pub(crate) fn jump_to_reply(&mut self, card_id: &str, raw: &str, cx: &mut Context<Self>) {
+        self.surface = termy_x::trends_desk::Surface::Columns;
+        self.palette = false;
+        self.palette_query.clear();
+        if let Some(topic_id) = self
+            .columns
+            .iter()
+            .find(|col| col.view.posts.iter().any(|post| post.id == card_id))
+            .map(|col| col.topic.id.clone())
+        {
+            self.settings.subject_id = topic_id;
+            self.board = "subject".into();
+            self.selected = Some(format!("take:{card_id}"));
+            self.open_inline_for(card_id.to_string(), cx);
+            return;
+        }
+        self.open_status_link(raw, cx);
     }
 
     fn clipboard_text(cx: &mut Context<Self>) -> Option<String> {

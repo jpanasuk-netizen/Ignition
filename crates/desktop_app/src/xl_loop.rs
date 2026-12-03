@@ -803,7 +803,8 @@ impl TrendsDesk {
             let _ = self.store.save_settings(&self.settings);
         }
         self.dk.input.clear();
-        self.dk.note = "Deck saved. The 'Open X Pro deck' button is on the Reply Feed header.".into();
+        self.dk.note =
+            "Deck saved. The 'Open X Pro deck' button is on the Reply Feed header.".into();
     }
 
     /// Open the saved deck in the signed-in desk browser. X Pro needs the
@@ -812,7 +813,8 @@ impl TrendsDesk {
         let url = self.settings.pro_deck_url.trim().to_string();
         if url.is_empty() {
             self.dk.note =
-                "No deck saved yet. Paste a pro.x.com/i/decks/… link in Settings → YOUR COLUMNS.".into();
+                "No deck saved yet. Paste a pro.x.com/i/decks/… link in Settings → YOUR COLUMNS."
+                    .into();
             return;
         }
         match webbrowser::open(&url) {

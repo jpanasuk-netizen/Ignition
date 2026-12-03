@@ -7,10 +7,10 @@ use std::path::PathBuf;
 use gpui_kit::{Context, KeyDownEvent, Styled, div, px, rgb};
 use termy_x::draft_edit::{Motion, ReplyEditor, ReplyLayout};
 use termy_x::trends_desk::{
-    PostMethod, SourcePost, StudioRequest, Surface, TakeProvider, VaultEntry, analyze_post_quality,
-    detect_opencli_handle, parse_studio_variants, post_tweet_opencli,
+    FormatBucket, PostMethod, SourcePost, StudioRequest, Surface, TakeProvider, VaultEntry,
+    analyze_post_quality, detect_opencli_handle, parse_studio_variants, post_tweet_opencli,
     run_plain_prompt_with_provider, split_thread_parts, studio_hooks_pack_prompt,
-    studio_post_prompt, studio_sharpen_prompt, within_termy_x_config,
+    studio_post_prompt, studio_sharpen_with_request, within_termy_x_config,
 };
 
 use super::design::*;
@@ -63,6 +63,8 @@ pub(crate) struct StudioUi {
     pub(crate) method: PostMethod,
     pub(crate) tone: String,
     pub(crate) hook_id: Option<u8>,
+    pub(crate) format_bucket: FormatBucket,
+    pub(crate) stanley_format: Option<u16>,
     pub(crate) editor: ReplyEditor,
     pub(crate) layout: ReplyLayout,
     pub(crate) dragging: bool,
@@ -99,6 +101,8 @@ impl Default for StudioUi {
             method: PostMethod::Auto,
             tone: "Smart".into(),
             hook_id: None,
+            format_bucket: FormatBucket::Any,
+            stanley_format: None,
             editor: ReplyEditor::new(""),
             layout: ReplyLayout::default(),
             dragging: false,
@@ -248,6 +252,8 @@ impl TrendsDesk {
             focus: self.settings.focus.clone(),
             reply_as: self.settings.reply_as.clone(),
             quote_url: self.studio.quote_url.clone(),
+            format_bucket: self.studio.format_bucket,
+            stanley_format: self.studio.stanley_format,
         }
     }
 
@@ -412,12 +418,9 @@ impl TrendsDesk {
         let prompt = match mode {
             StudioGenMode::Angles => studio_post_prompt(&req),
             StudioGenMode::Hooks => studio_hooks_pack_prompt(&req),
-            StudioGenMode::Sharpen => studio_sharpen_prompt(
-                &current_body,
-                self.studio.method,
-                self.studio.method.is_thread(),
-                &self.studio.tone,
-            ),
+            StudioGenMode::Sharpen => {
+                studio_sharpen_with_request(&req, &current_body, self.studio.method.is_thread())
+            }
             _ => termy_x::trends_desk::rewrite::rewrite_prompt(
                 mode.rewrite_kind()
                     .expect("non-drafting modes all map to a rewrite"),
