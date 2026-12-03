@@ -832,6 +832,60 @@ impl TrendsDesk {
         .detach();
     }
 
+    /// Connect to the configured MCP server: initialize, then list tools.
+    /// The bearer token comes from the env var named in Settings, so it
+    /// never touches disk.
+    pub(crate) fn mcp_connect(&mut self, cx: &mut Context<Self>) {
+        if self.mcp_connecting {
+            return;
+        }
+        let token = std::env::var(&self.settings.mcp_token_env).unwrap_or_default();
+        if token.trim().is_empty() {
+            self.mcp_status = format!(
+                "No token. Set the {} environment variable to your manicule access token, then press Connect again.",
+                self.settings.mcp_token_env
+            );
+            cx.notify();
+            return;
+        }
+        self.mcp_connecting = true;
+        self.mcp_status = "Connecting to MCP…".into();
+        let url = self.settings.mcp_url.clone();
+        cx.spawn(async move |this, cx| {
+            let http = termy_x::io::UreqHttp::with_timeout(std::time::Duration::from_secs(30));
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    termy_x::trends_desk::mcp::connect_and_list_tools(&http, &url, token.trim())
+                })
+                .await;
+            let _ = this.update(cx, |desk, cx| {
+                desk.mcp_connecting = false;
+                match result {
+                    Ok(tools) => {
+                        desk.mcp_tools = tools.clone();
+                        desk.mcp_status = if tools.is_empty() {
+                            "MCP connected — the server lists no tools.".into()
+                        } else {
+                            format!(
+                                "MCP connected · {} tools: {}",
+                                tools.len(),
+                                tools.join(", ")
+                            )
+                        };
+                    }
+                    Err(error) => {
+                        desk.mcp_tools.clear();
+                        desk.mcp_status = format!("MCP failed: {error}");
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub(crate) fn studio_body_key(
         &mut self,
         key: &str,
@@ -912,6 +966,8 @@ impl TrendsDesk {
         Some(match field {
             Field::Focus => &self.focus_text,
             Field::ReplyAs => &self.settings.reply_as,
+            Field::McpUrl => &self.settings.mcp_url,
+            Field::McpTokenEnv => &self.settings.mcp_token_env,
             Field::Filter => &self.filter_text,
             Field::TopicName => &self.topic_name,
             Field::TopicDesc => &self.topic_desc,
@@ -942,6 +998,8 @@ impl TrendsDesk {
         Some(match field {
             Field::Focus => &mut self.focus_text,
             Field::ReplyAs => &mut self.settings.reply_as,
+            Field::McpUrl => &mut self.settings.mcp_url,
+            Field::McpTokenEnv => &mut self.settings.mcp_token_env,
             Field::Filter => &mut self.filter_text,
             Field::TopicName => &mut self.topic_name,
             Field::TopicDesc => &mut self.topic_desc,

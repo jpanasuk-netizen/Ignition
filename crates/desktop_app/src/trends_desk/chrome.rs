@@ -881,6 +881,53 @@ impl TrendsDesk {
                 "Runs through the CLI already installed on this machine. cmcd is Command Code and is the default.",
             ))
             .child(section_hint(&format!("Local model backend: {}", self.hermes_pill)))
+            // ── MCP server ────────────────────────────────────────────────
+            .child(section_title("MCP SERVER"))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(self.field_chip(
+                        "desk-mcp-url",
+                        "MCP server URL",
+                        &self.settings.mcp_url,
+                        Field::McpUrl,
+                        cx,
+                    ))
+                    .child(self.field_chip(
+                        "desk-mcp-token-env",
+                        "Token env var",
+                        &self.settings.mcp_token_env,
+                        Field::McpTokenEnv,
+                        cx,
+                    ))
+                    .child(button(
+                        "desk-mcp-connect",
+                        if self.mcp_connecting {
+                            "Connecting…"
+                        } else {
+                            "Connect & list tools"
+                        },
+                        self.mcp_connecting,
+                        cx.listener(|this, _, _, cx| this.mcp_connect(cx)),
+                    )),
+            )
+            .children((!self.mcp_status.is_empty()).then(|| {
+                div()
+                    .text_size(px(12.0))
+                    .whitespace_normal()
+                    .text_color(rgb(if self.mcp_status.starts_with("MCP connected") {
+                        AC_OK
+                    } else {
+                        AC_GOLD
+                    }))
+                    .child(self.mcp_status.clone())
+            }))
+            .child(section_hint(
+                "MCP tools extend what drafts can reach. Press Enter after editing a field. The token is read from the env var at connect time and is never saved to disk.",
+            ))
             // ── cadence ───────────────────────────────────────────────────
             .child(section_title("WHEN IT RUNS"))
             .child(
