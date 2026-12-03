@@ -5133,9 +5133,10 @@ impl XPanel {
             } else {
                 "rejected"
             };
-            let new_id = result
-                .as_ref()
-                .ok().map_or_else(|| "none".into(), |receipt| termy_x::publish::action_new_id(receipt));
+            let new_id = result.as_ref().ok().map_or_else(
+                || "none".into(),
+                |receipt| termy_x::publish::action_new_id(receipt),
+            );
             termy_x::publish::log_action(action_kind, "ack", &[("ack", ack), ("new_id", &new_id)]);
             let applied = this.update(cx, |panel, cx| {
                 if panel.engage_seq.get(&id).copied() != Some(seq) {
@@ -5478,9 +5479,10 @@ impl XPanel {
             } else {
                 "rejected"
             };
-            let new_id = result
-                .as_ref()
-                .ok().map_or_else(|| "none".into(), |receipt| termy_x::publish::action_new_id(receipt));
+            let new_id = result.as_ref().ok().map_or_else(
+                || "none".into(),
+                |receipt| termy_x::publish::action_new_id(receipt),
+            );
             termy_x::publish::log_action("quote", "ack", &[("ack", ack), ("new_id", &new_id)]);
             let applied = this.update(cx, |panel, cx| {
                 panel.quote_posting = false;
@@ -5640,9 +5642,10 @@ impl XPanel {
             } else {
                 "rejected"
             };
-            let new_id = result
-                .as_ref()
-                .ok().map_or_else(|| "none".into(), |receipt| termy_x::publish::action_new_id(receipt));
+            let new_id = result.as_ref().ok().map_or_else(
+                || "none".into(),
+                |receipt| termy_x::publish::action_new_id(receipt),
+            );
             termy_x::publish::log_action("reply", "ack", &[("ack", ack), ("new_id", &new_id)]);
             let applied = this.update(cx, |panel, cx| {
                 panel.reply_posting = false;
@@ -8435,10 +8438,11 @@ impl XPanel {
                 let failed = matches!(state, MediaState::Failed);
                 panel.media_cache.insert(url.clone(), state);
                 if let Some(video) = panel.preview_fallback.remove(&url)
-                    && failed {
-                        panel.enqueue_frame(video);
-                        panel.drain_frame_queue(cx);
-                    }
+                    && failed
+                {
+                    panel.enqueue_frame(video);
+                    panel.drain_frame_queue(cx);
+                }
                 cx.notify();
             });
         })

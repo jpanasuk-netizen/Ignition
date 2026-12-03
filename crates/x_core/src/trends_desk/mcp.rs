@@ -176,11 +176,9 @@ mod tests {
     struct Authless;
     impl Http for Authless {
         fn request(&self, _request: HttpRequest) -> Result<String, String> {
-            Ok(
-                json!({"jsonrpc": "2.0", "id": 1, "error": {"code": -32000,
+            Ok(json!({"jsonrpc": "2.0", "id": 1, "error": {"code": -32000,
                        "message": "The access token is invalid."}})
-                .to_string(),
-            )
+            .to_string())
         }
     }
 

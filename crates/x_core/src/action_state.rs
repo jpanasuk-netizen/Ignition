@@ -770,9 +770,10 @@ impl ActionDb {
             return false;
         }
         if let Some(local) = self.toggle_ref(&row.account, row.kind, &row.key)
-            && (local.pending.is_some() || row.verified_at_ms <= local.verified_at_ms) {
-                return false;
-            }
+            && (local.pending.is_some() || row.verified_at_ms <= local.verified_at_ms)
+        {
+            return false;
+        }
         let toggle = self.toggle_mut(&row.account, row.kind, &row.key);
         toggle.confirmed = row.confirmed;
         toggle.source = row.source;

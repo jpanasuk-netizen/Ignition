@@ -186,6 +186,7 @@ fn nav_labels_are_distinct_and_describe_a_job() {
         "Ideas",
         "Swipe file",
         "Playbook",
+        "Equation",
         "Settings",
     ];
     let mut seen = std::collections::HashSet::new();
@@ -196,7 +197,7 @@ fn nav_labels_are_distinct_and_describe_a_job() {
             "tab label should fit at a glance: {label}"
         );
     }
-    assert_eq!(seen.len(), 9, "one label per surface the user can reach");
+    assert_eq!(seen.len(), 10, "one label per surface the user can reach");
 }
 
 /// Every tab the nav bar shows must land on its own surface. `Replies` is
@@ -212,6 +213,7 @@ fn each_visible_tab_lands_on_its_own_surface() {
         (Nav::ContentMap, Surface::ContentMap),
         (Nav::Vault, Surface::Vault),
         (Nav::Playbook, Surface::Playbook),
+        (Nav::Operator, Surface::Operator),
         (Nav::Settings, Surface::Settings),
     ];
     for (nav, expected) in tabs {
@@ -221,7 +223,7 @@ fn each_visible_tab_lands_on_its_own_surface() {
             "nav {nav:?} must land on {expected:?}"
         );
     }
-    assert_eq!(tabs.len(), 9, "the nav bar shows exactly these tabs");
+    assert_eq!(tabs.len(), 10, "the nav bar shows exactly these tabs");
 }
 
 #[test]

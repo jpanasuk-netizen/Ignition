@@ -1126,12 +1126,7 @@ impl XPanel {
             .desk
             .rg_hits
             .iter()
-            .filter(|hit| {
-                self.desk
-                    .rg
-                    .source_tab
-                    .is_none_or(|tab| hit.source == tab)
-            })
+            .filter(|hit| self.desk.rg.source_tab.is_none_or(|tab| hit.source == tab))
             .cloned()
             .collect();
         hits.sort_by(|left, right| {

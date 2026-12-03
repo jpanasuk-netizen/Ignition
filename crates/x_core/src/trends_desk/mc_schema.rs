@@ -1,4 +1,4 @@
-﻿//! TermyMC schema: the Metricool-style tables Ignition was missing.
+//! TermyMC schema: the Metricool-style tables Ignition was missing.
 //!
 //! This is the single source of truth for the extra tables `desk.db` carries on
 //! the `termymc` branch. They are created with `CREATE TABLE IF NOT EXISTS`, so
@@ -8,8 +8,8 @@
 //! - `accounts`          the X accounts this desk can act as (multi-account).
 //! - `scheduled_posts`   the publishing queue: a post text plus a due time.
 //! - `media`             reusable media assets (path, alt text, dimensions).
-//! - `post_metrics`      one row per post per snapshot: the time series Metricool
-//!                       charts, so growth is measurable, not just the last read.
+//! - `post_metrics` one row per post per snapshot: the time series Metricool
+//!   charts, so growth is measurable, not just the last read.
 //! - `best_times`        cached best-hour-of-week slots per account.
 //! - `hashtag_stats`     hashtag performance bank (uses, avg engagement).
 //! - `link_clicks`       clicks on a tracked link (UTM / link-in-bio).
@@ -19,7 +19,7 @@
 
 use std::path::Path;
 
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 
 /// Bumped when a column or table is added, so migrations can be applied in order.
 pub const SCHEMA_VERSION: i64 = 1;
@@ -359,7 +359,14 @@ pub fn upcoming(root: &Path, from_unix: i64, limit: i64) -> Vec<ScheduledPost> {
     out
 }
 
-pub fn mark_scheduled(root: &Path, id: i64, status: &str, receipt_url: &str, error: &str, now: i64) {
+pub fn mark_scheduled(
+    root: &Path,
+    id: i64,
+    status: &str,
+    receipt_url: &str,
+    error: &str,
+    now: i64,
+) {
     if let Ok(conn) = open(root) {
         let published = (status == "published").then_some(now);
         let _ = conn.execute(
@@ -393,6 +400,7 @@ pub fn cancel_scheduled(root: &Path, id: i64) {
 
 /// Record one engagement snapshot for a post. Every call appends a row, so the
 /// table is the growth time series, not just the latest numbers.
+#[allow(clippy::too_many_arguments)]
 pub fn snapshot_metrics(
     root: &Path,
     card_id: &str,
@@ -691,7 +699,14 @@ pub fn competitors(root: &Path) -> Vec<String> {
     out
 }
 
-pub fn snapshot_competitor(root: &Path, handle: &str, followers: i64, posts: i64, avg_likes: i64, now: i64) {
+pub fn snapshot_competitor(
+    root: &Path,
+    handle: &str,
+    followers: i64,
+    posts: i64,
+    avg_likes: i64,
+    now: i64,
+) {
     if let Ok(conn) = open(root) {
         let _ = conn.execute(
             "INSERT INTO competitor_metrics(handle, captured_unix, followers, posts, avg_likes)
@@ -787,7 +802,10 @@ pub fn published_days(root: &Path) -> Vec<String> {
 
 /// Posts still worth replying to: seen since `since_unix`, from the `posts`
 /// table, as full `SourcePost`s so the existing ranking can score them.
-pub fn recent_posts(root: &Path, since_unix: i64) -> Option<Vec<crate::trends_desk::domain::SourcePost>> {
+pub fn recent_posts(
+    root: &Path,
+    since_unix: i64,
+) -> Option<Vec<crate::trends_desk::domain::SourcePost>> {
     let conn = open(root).ok()?;
     let mut stmt = conn
         .prepare(
@@ -857,9 +875,9 @@ pub fn recent_activity(root: &Path, limit: i64) -> Vec<(String, String, i64)> {
     let Ok(conn) = open(root) else {
         return out;
     };
-    let Ok(mut stmt) = conn.prepare(
-        "SELECT kind, detail, at_unix FROM activity ORDER BY at_unix DESC LIMIT ?1",
-    ) else {
+    let Ok(mut stmt) =
+        conn.prepare("SELECT kind, detail, at_unix FROM activity ORDER BY at_unix DESC LIMIT ?1")
+    else {
         return out;
     };
     if let Ok(rows) = stmt.query_map(params![limit], |row| {
@@ -915,8 +933,24 @@ mod tests {
     #[test]
     fn published_round_trips_and_dedupes_by_card() {
         let dir = tempfile::tempdir().unwrap();
-        record_published(dir.path(), "1", "me", "hello", "https://x.com/i/status/1", "studio", 1_000);
-        record_published(dir.path(), "1", "me", "hello", "https://x.com/i/status/1", "studio", 1_001);
+        record_published(
+            dir.path(),
+            "1",
+            "me",
+            "hello",
+            "https://x.com/i/status/1",
+            "studio",
+            1_000,
+        );
+        record_published(
+            dir.path(),
+            "1",
+            "me",
+            "hello",
+            "https://x.com/i/status/1",
+            "studio",
+            1_001,
+        );
         let rows = published_since(dir.path(), 0);
         assert_eq!(rows.len(), 1, "one row per card, not per click");
         assert_eq!(rows[0].0, "1");
@@ -967,7 +1001,10 @@ mod tests {
             "yesterday + today, from replies: got {}",
             brief.streak_days
         );
-        assert!(brief.did_it_work.yesterday.is_none(), "no counts read back yet");
+        assert!(
+            brief.did_it_work.yesterday.is_none(),
+            "no counts read back yet"
+        );
 
         // The fetch-back saves our replies into posts with real counts, the
         // way the thread read does.
@@ -984,7 +1021,10 @@ mod tests {
         db::save_posts(root, &[own], yesterday_unix);
 
         let captured = crate::trends_desk::ignition::capture(root, now);
-        assert_eq!(captured, 1, "only the reply with read-back counts snapshots");
+        assert_eq!(
+            captured, 1,
+            "only the reply with read-back counts snapshots"
+        );
 
         let brief = crate::trends_desk::ignition::brief(root, now);
         // Metrics count on the day they were captured: the fetch-back ran
@@ -994,7 +1034,10 @@ mod tests {
         assert_eq!(today_bar.views, 340);
         assert_eq!(today_bar.likes, 12);
         assert_eq!(today_bar.posts, 1);
-        assert!(brief.did_it_work.yesterday.is_none(), "no capture ran yesterday");
+        assert!(
+            brief.did_it_work.yesterday.is_none(),
+            "no capture ran yesterday"
+        );
         assert_eq!(brief.did_it_work.series[12].day, yesterday);
         assert_eq!(brief.did_it_work.series[12].views, 0);
     }
@@ -1010,7 +1053,10 @@ mod tests {
         assert!(brief.did_it_work.yesterday.is_none());
         assert_eq!(brief.did_it_work.series.len(), 14);
         assert!(brief.did_it_work.series.iter().all(|day| day.views == 0));
-        assert_eq!(brief.did_it_work.window_7, None, "no fake trend without history");
+        assert_eq!(
+            brief.did_it_work.window_7, None,
+            "no fake trend without history"
+        );
     }
 
     #[test]
@@ -1080,7 +1126,14 @@ mod tests {
         let due = due_posts(dir.path(), now + 120);
         assert_eq!(due.len(), 1);
         assert_eq!(due[0].text, "first");
-        mark_scheduled(dir.path(), soon, "published", "https://x.com/i/status/1", "", now + 120);
+        mark_scheduled(
+            dir.path(),
+            soon,
+            "published",
+            "https://x.com/i/status/1",
+            "",
+            now + 120,
+        );
         assert_eq!(queue_len(dir.path()), 1);
         assert!(due_posts(dir.path(), now + 120).is_empty());
         let up = upcoming(dir.path(), now, 10);
@@ -1116,13 +1169,25 @@ mod tests {
         record_hashtags(dir.path(), &tags, 100, 1_000, 5);
         record_hashtags(dir.path(), &tags, 300, 3_000, 6);
         let top = top_hashtags(dir.path(), 5);
-        assert!(top.iter().any(|(tag, uses, avg)| tag == "#ai" && *uses == 2 && *avg == 200));
+        assert!(
+            top.iter()
+                .any(|(tag, uses, avg)| tag == "#ai" && *uses == 2 && *avg == 200)
+        );
     }
 
     #[test]
     fn inbox_competitors_links_and_activity() {
         let dir = tempfile::tempdir().unwrap();
-        upsert_inbox(dir.path(), "t1", "me", "ada", "hi", "https://x.com/ada/status/t1", "mention", 10);
+        upsert_inbox(
+            dir.path(),
+            "t1",
+            "me",
+            "ada",
+            "hi",
+            "https://x.com/ada/status/t1",
+            "mention",
+            10,
+        );
         assert_eq!(unread_count(dir.path()), 1);
         set_inbox_status(dir.path(), "t1", "read");
         assert_eq!(unread_count(dir.path()), 0);
@@ -1131,7 +1196,10 @@ mod tests {
         add_competitor(dir.path(), "rival", "Rival", 1);
         snapshot_competitor(dir.path(), "rival", 1_000, 50, 20, 10);
         snapshot_competitor(dir.path(), "rival", 1_500, 60, 25, 20);
-        assert_eq!(competitor_growth(dir.path(), "rival"), Some((1_000, 1_500, 2)));
+        assert_eq!(
+            competitor_growth(dir.path(), "rival"),
+            Some((1_000, 1_500, 2))
+        );
         assert_eq!(competitors(dir.path()), vec!["rival".to_string()]);
         remove_competitor(dir.path(), "rival");
         assert!(competitors(dir.path()).is_empty());

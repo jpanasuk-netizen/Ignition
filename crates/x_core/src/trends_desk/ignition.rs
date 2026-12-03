@@ -141,7 +141,23 @@ fn reply_window(post: &SourcePost) -> f64 {
 
 /// Today's five: hot *and* still worth joining. Replied, future, stale and
 /// dead posts are excluded.
-pub fn rank_replies(posts: &[SourcePost], replied: &[String], now: i64, max: usize) -> Vec<ReplyPick> {
+pub fn rank_replies(
+    posts: &[SourcePost],
+    replied: &[String],
+    now: i64,
+    max: usize,
+) -> Vec<ReplyPick> {
+    rank_replies_with_watchlist(posts, replied, &[], now, max)
+}
+
+/// Today's picks weighted by early reply window and operator watchlist handles.
+pub fn rank_replies_with_watchlist(
+    posts: &[SourcePost],
+    replied: &[String],
+    watchlist_handles: &[String],
+    now: i64,
+    max: usize,
+) -> Vec<ReplyPick> {
     let mut scored: Vec<(f64, ReplyPick)> = Vec::new();
     for post in posts {
         if replied.iter().any(|id| id == &post.id) {
@@ -164,7 +180,9 @@ pub fn rank_replies(posts: &[SourcePost], replied: &[String], now: i64, max: usi
         if heat < 1.0 {
             continue;
         }
-        let score = heat * recency_boost(age_secs) * reply_window(post);
+        let is_watch = super::viral_formats::matches_watchlist(&post.author, watchlist_handles);
+        let opp = super::viral_formats::reply_opportunity_score(post, now, is_watch, None);
+        let score = heat * recency_boost(age_secs) * reply_window(post) + opp.score;
         scored.push((
             score,
             ReplyPick {

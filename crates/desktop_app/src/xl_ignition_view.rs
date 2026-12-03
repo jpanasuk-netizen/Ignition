@@ -198,8 +198,13 @@ impl TrendsDesk {
     /// One reply row: who, how fresh, how hot, the post, and what you can do.
     fn ignition_reply_row(&self, pick: &ReplyPick, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let write_url = pick.url.clone();
+        let write_id = pick.card_id.clone();
         let copy_url = pick.url.clone();
         let card_id = pick.card_id.clone();
+        let opp_badge = self
+            .all_posts()
+            .find(|post| post.id == pick.card_id)
+            .and_then(|post| self.opportunity_for(post));
         panel()
             .child(
                 div()
@@ -214,12 +219,16 @@ impl TrendsDesk {
                             .text_color(rgb(TX_PRIMARY))
                             .child(format!("@{}", pick.author)),
                     )
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(rgb(AC_GOLD))
-                            .child(format!("{} · {:.0}/h", age_label(pick.age_secs), pick.heat)),
-                    ),
+                    .child(div().text_size(px(11.0)).text_color(rgb(AC_GOLD)).child(
+                        match opp_badge {
+                            Some(badge) => format!(
+                                "{} · {:.0}/h · {badge}",
+                                age_label(pick.age_secs),
+                                pick.heat
+                            ),
+                            None => format!("{} · {:.0}/h", age_label(pick.age_secs), pick.heat),
+                        },
+                    )),
             )
             .child(
                 div()
@@ -240,7 +249,7 @@ impl TrendsDesk {
                         "Write reply",
                         true,
                         cx.listener(move |this, _, _, cx| {
-                            this.open_status_link(&write_url, cx);
+                            this.jump_to_reply(&write_id, &write_url, cx);
                         }),
                     ))
                     .child(button(
@@ -318,6 +327,7 @@ impl TrendsDesk {
                         cx.listener(|this, _, _, cx| this.refresh_ignition(cx)),
                     )),
             )
+            .child(self.equation_strip(cx))
             // ── 1. today's post ───────────────────────────────────────────
             .child(heading("1 · POST SOMETHING"))
             .child(match &brief.idea {
@@ -419,7 +429,8 @@ impl TrendsDesk {
                                 &brief
                                     .did_it_work
                                     .yesterday
-                                    .as_ref().map_or_else(|| "—".to_string(), |day| commas(day.views)),
+                                    .as_ref()
+                                    .map_or_else(|| "—".to_string(), |day| commas(day.views)),
                                 AC_CYAN,
                                 brief.did_it_work.yesterday.is_none(),
                             ))
@@ -428,7 +439,8 @@ impl TrendsDesk {
                                 &brief
                                     .did_it_work
                                     .yesterday
-                                    .as_ref().map_or_else(|| "—".to_string(), |day| commas(day.likes)),
+                                    .as_ref()
+                                    .map_or_else(|| "—".to_string(), |day| commas(day.likes)),
                                 AC_CYAN,
                                 brief.did_it_work.yesterday.is_none(),
                             ))
@@ -440,28 +452,21 @@ impl TrendsDesk {
                     // 14 days of views, oldest to today. A quiet day is a
                     // stub so the shape of the fortnight stays readable.
                     .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_end()
-                            .gap(px(3.0))
-                            .children(
-                                sparkline(&brief.did_it_work.series, 28.0)
-                                    .into_iter()
-                                    .map(|bar| {
-                                    div()
-                                        .w(px(10.0))
-                                        .h(px(bar.height))
-                                        .rounded(px(2.0))
-                                        .bg(rgb(if bar.today {
+                        div().flex().flex_row().items_end().gap(px(3.0)).children(
+                            sparkline(&brief.did_it_work.series, 28.0)
+                                .into_iter()
+                                .map(|bar| {
+                                    div().w(px(10.0)).h(px(bar.height)).rounded(px(2.0)).bg(rgb(
+                                        if bar.today {
                                             AC_GOLD
                                         } else if bar.views == 0 {
                                             TX_MUTED
                                         } else {
                                             AC_CYAN
-                                        }))
+                                        },
+                                    ))
                                 }),
-                            ),
+                        ),
                     )
                     .child(hint("Last 14 days of views · today in gold"))
                     .child(
@@ -632,7 +637,10 @@ mod tests {
         let bars = sparkline(&series, 28.0);
         assert_eq!(bars.len(), 3);
         assert!((bars[1].height - 28.0).abs() < 0.01, "best day is tallest");
-        assert!(bars[2].height >= 2.0, "a zero day still shows a stub, not a hole");
+        assert!(
+            bars[2].height >= 2.0,
+            "a zero day still shows a stub, not a hole"
+        );
         assert!(bars[0].height > 2.0 && bars[0].height < 28.0);
         assert!(!bars[0].today && bars[2].today, "the last bar is today");
     }
@@ -646,7 +654,7 @@ mod tests {
     fn sparkline_today_bar_is_gold() {
         let series: Vec<DayResult> = vec![day("2026-11-28", 10), day("2026-11-29", 10)];
         let bars = sparkline(&series, 28.0);
-        assert!(bars[0].today == false);
+        assert!(!bars[0].today);
         assert!(bars[1].today);
     }
 }

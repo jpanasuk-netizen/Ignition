@@ -22,7 +22,10 @@ use termy_x::trends_desk::{
 pub(crate) fn done_ids_urls(
     pack: &termy_x::trends_desk::PackFile,
     takes: &std::collections::HashMap<String, termy_x::trends_desk::TakeDraft>,
-) -> (std::collections::HashSet<String>, std::collections::HashSet<String>) {
+) -> (
+    std::collections::HashSet<String>,
+    std::collections::HashSet<String>,
+) {
     let mut ids = std::collections::HashSet::new();
     let mut urls = std::collections::HashSet::new();
     for mark in &pack.receipts {
@@ -76,12 +79,9 @@ impl TrendsDesk {
             .iter_mut()
             .find(|column| column.topic.id == topic_id)
         {
-            let (moved, kept): (Vec<_>, Vec<_>) =
-                std::mem::take(&mut column.view.posts)
-                    .into_iter()
-                    .partition(|post| {
-                        done_ids.contains(&post.id) || done_urls.contains(&post.url)
-                    });
+            let (moved, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut column.view.posts)
+                .into_iter()
+                .partition(|post| done_ids.contains(&post.id) || done_urls.contains(&post.url));
             column.view.posts = kept;
             done = moved;
             query = column.topic.desc.clone();
@@ -118,7 +118,14 @@ impl TrendsDesk {
         let matched = termy_x::trends_desk::filter_posts(&column.view.posts, &self.filter_text);
         let mut rows = apply_filters(&matched, &self.pack.filters, Self::now_unix());
         if self.pack.sort_heat {
-            let order = termy_x::trends_desk::sort_by_heat(&rows, Self::now_unix());
+            let watch: Vec<String> = self
+                .dk
+                .operator
+                .watchlist
+                .iter()
+                .map(|account| account.handle.clone())
+                .collect();
+            let order = termy_x::trends_desk::sort_ids_for_replies(&rows, Self::now_unix(), &watch);
             rows.sort_by_key(|post| {
                 order
                     .iter()
@@ -127,6 +134,17 @@ impl TrendsDesk {
             });
         }
         rows
+    }
+
+    pub(crate) fn opportunity_for(&self, post: &SourcePost) -> Option<String> {
+        let watch: Vec<String> = self
+            .dk
+            .operator
+            .watchlist
+            .iter()
+            .map(|account| account.handle.clone())
+            .collect();
+        termy_x::trends_desk::card_opportunity_badge(post, Self::now_unix(), &watch)
     }
 
     pub(crate) fn hud(&self) -> String {
@@ -529,23 +547,24 @@ impl TrendsDesk {
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         if self.board == "xpanel"
-            && let Some(panel) = &self.x_panel {
-                return div()
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .child(button(
-                        "desk-x-back",
-                        "Back to XL",
-                        false,
-                        cx.listener(|this, _, _, cx| {
-                            this.board = "subject".into();
-                            cx.notify();
-                        }),
-                    ))
-                    .child(div().flex_1().min_h(px(0.0)).child(panel.clone()))
-                    .into_any_element();
-            }
+            && let Some(panel) = &self.x_panel
+        {
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(button(
+                    "desk-x-back",
+                    "Back to XL",
+                    false,
+                    cx.listener(|this, _, _, cx| {
+                        this.board = "subject".into();
+                        cx.notify();
+                    }),
+                ))
+                .child(div().flex_1().min_h(px(0.0)).child(panel.clone()))
+                .into_any_element();
+        }
         let index = self
             .columns
             .iter()
@@ -602,117 +621,116 @@ impl TrendsDesk {
         );
         let ids: Vec<String> = visible.iter().map(|post| post.id.clone()).collect();
         let frames = layout_takes(width, &ids);
-        let page =
-            div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .p(px(WINDOW_PAD))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.selected = None;
-                        cx.notify();
-                    }),
-                )
-                .child(
-                    div()
-                        .id("desk-subject-page")
-                        .flex_1()
-                        .min_h(px(0.0))
-                        .w_full()
-                        .rounded(px(16.0))
-                        .border_1()
-                        .border_color(if subject_selected {
-                            rgb(0xffe56a)
-                        } else {
-                            rgb(0xffd60a)
-                        })
-                        .bg(if subject_selected {
-                            rgb(0x2a2410)
-                        } else {
-                            rgb(0x12100a)
-                        })
-                        .flex()
-                        .flex_col()
-                        .gap(px(8.0))
-                        .p(px(12.0))
-                        .relative()
-                        .pt(px(termy_x::trends_desk::PAGE_BAR_H))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, _, cx| {
-                                this.selected = None;
-                                cx.notify();
-                            }),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.0))
-                                .text_color(rgb(0x8e8e93))
-                                .child(column.topic.desc.clone()),
-                        )
-                        .child({
-                            let topic_id = column.topic.id.clone();
-                            let mut list = self
-                                .scroll_pane(termy_x::trends_desk::PANE_FEED, cx)
-                                .flex_1()
-                                .min_h(px(0.0))
-                                .flex()
-                                .flex_row()
-                                .flex_wrap()
-                                .items_start()
-                                .gap(px(12.0));
-                            if column.view.phase == Phase::Loading && visible.is_empty() {
-                                list = list.child(status_row(
-                                    "Loading takes…",
-                                    refresh_button(topic_id, cx),
-                                ));
-                            } else if column.view.phase == Phase::Error && visible.is_empty() {
-                                list = list.child(status_row(
-                                    &column.view.banner,
-                                    refresh_button(topic_id, cx),
-                                ));
-                            } else if visible.is_empty() {
-                                list = list.child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap(px(8.0))
-                                        .h(px(36.0))
-                                        .child("No results yet. Search for a topic.")
-                                        .child(refresh_button(topic_id, cx)),
-                                );
-                            }
-                            if hidden > 0 {
-                                list = list.child(button(
-                                    "desk-show-more",
-                                    format!("Show {hidden} more"),
-                                    false,
-                                    cx.listener(|this, _, _, cx| {
-                                        this.card_window = this.card_window.saturating_add(12);
-                                        cx.stop_propagation();
-                                        cx.notify();
-                                    }),
-                                ));
-                            }
-                            for (post, frame) in visible.iter().zip(frames.iter()) {
-                                list =
-                                    list.child(div().w(px(frame.width)).min_w(px(0.0)).child(
-                                        self.tweet_card(post, &column.tags, frame.width, cx),
-                                    ));
-                            }
-                            list
-                        })
-                        .child(page_bar(
-                            label,
-                            index,
-                            &column.topic.sort,
-                            &column.topic.search_source,
-                            cx,
-                        )),
-                );
+        let page = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .p(px(WINDOW_PAD))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.selected = None;
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .id("desk-subject-page")
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .w_full()
+                    .rounded(px(16.0))
+                    .border_1()
+                    .border_color(if subject_selected {
+                        rgb(0xffe56a)
+                    } else {
+                        rgb(0xffd60a)
+                    })
+                    .bg(if subject_selected {
+                        rgb(0x2a2410)
+                    } else {
+                        rgb(0x12100a)
+                    })
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .p(px(12.0))
+                    .relative()
+                    .pt(px(termy_x::trends_desk::PAGE_BAR_H))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.selected = None;
+                            cx.notify();
+                        }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(rgb(0x8e8e93))
+                            .child(column.topic.desc.clone()),
+                    )
+                    .child({
+                        let topic_id = column.topic.id.clone();
+                        let mut list = self
+                            .scroll_pane(termy_x::trends_desk::PANE_FEED, cx)
+                            .flex_1()
+                            .min_h(px(0.0))
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_start()
+                            .gap(px(12.0));
+                        if column.view.phase == Phase::Loading && visible.is_empty() {
+                            list = list
+                                .child(status_row("Loading takes…", refresh_button(topic_id, cx)));
+                        } else if column.view.phase == Phase::Error && visible.is_empty() {
+                            list = list.child(status_row(
+                                &column.view.banner,
+                                refresh_button(topic_id, cx),
+                            ));
+                        } else if visible.is_empty() {
+                            list = list.child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .h(px(36.0))
+                                    .child("No results yet. Search for a topic.")
+                                    .child(refresh_button(topic_id, cx)),
+                            );
+                        }
+                        if hidden > 0 {
+                            list = list.child(button(
+                                "desk-show-more",
+                                format!("Show {hidden} more"),
+                                false,
+                                cx.listener(|this, _, _, cx| {
+                                    this.card_window = this.card_window.saturating_add(12);
+                                    cx.stop_propagation();
+                                    cx.notify();
+                                }),
+                            ));
+                        }
+                        for (post, frame) in visible.iter().zip(frames.iter()) {
+                            list = list.child(
+                                div()
+                                    .w(px(frame.width))
+                                    .min_w(px(0.0))
+                                    .child(self.tweet_card(post, &column.tags, frame.width, cx)),
+                            );
+                        }
+                        list
+                    })
+                    .child(page_bar(
+                        label,
+                        index,
+                        &column.topic.sort,
+                        &column.topic.search_source,
+                        cx,
+                    )),
+            );
         let mut rows: Vec<gpui_kit::AnyElement> = vec![page.into_any_element()];
         if self.session.state == SessionState::Missing {
             rows.insert(

@@ -455,8 +455,7 @@ impl TrendsDesk {
                             if confirm_idea { "Confirm?" } else { "×" },
                             confirm_idea,
                             cx.listener(move |this, _, _, cx| {
-                                if this.dk.pending_confirm
-                                    == Some(LoopConfirm::RemoveIdea(t, s, i))
+                                if this.dk.pending_confirm == Some(LoopConfirm::RemoveIdea(t, s, i))
                                 {
                                     this.dk.pending_confirm = None;
                                     this.dk.map.remove_idea(t, s, i);

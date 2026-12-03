@@ -39,9 +39,9 @@ impl TrendsDesk {
         let take_id = id.clone();
         let edit_id = id.clone();
         let send_id = id.clone();
-        let created = card
-            .created_at
-            .as_deref().map_or_else(|| "time not provided".into(), |raw| {
+        let created = card.created_at.as_deref().map_or_else(
+            || "time not provided".into(),
+            |raw| {
                 termy_x::trends_desk::format_post_time(
                     raw,
                     crate::trends_desk::TrendsDesk::now_unix(),
@@ -49,7 +49,8 @@ impl TrendsDesk {
                         crate::trends_desk::TrendsDesk::now_unix(),
                     ),
                 )
-            });
+            },
+        );
         let shown = self.takes.get(&card.id);
         let full_note = shown
             .filter(|take| take.source == "offline" && !take.note.is_empty())
@@ -129,9 +130,8 @@ impl TrendsDesk {
                     }
                 }),
             )
-            .on_scroll_wheel(cx.listener({
-                let take_key = take_key;
-                move |this, event: &gpui_kit::ScrollWheelEvent, _, cx| {
+            .on_scroll_wheel(
+                cx.listener(move |this, event: &gpui_kit::ScrollWheelEvent, _, cx| {
                     let delta = f32::from(event.delta.pixel_delta(px(16.0)).y);
                     let handle = this.scroll_handles.get(&take_key).cloned();
                     let max = handle
@@ -150,8 +150,8 @@ impl TrendsDesk {
                     if !at_limit {
                         cx.stop_propagation();
                     }
-                }
-            }))
+                }),
+            )
             .child(
                 div()
                     .text_size(px(14.0))
@@ -282,6 +282,12 @@ impl TrendsDesk {
                     .text_size(px(12.0))
                     .text_color(rgb(0xffd60a))
                     .child(heat)
+            }))
+            .children(self.opportunity_for(post).map(|opp| {
+                div()
+                    .text_size(px(11.0))
+                    .text_color(rgb(0x7af6ff))
+                    .child(opp)
             }))
             .children(self.vault_badge(post, cx))
             .children((!status.is_empty()).then(|| div().text_size(px(12.0)).child(status)))

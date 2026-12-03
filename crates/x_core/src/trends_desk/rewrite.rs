@@ -39,19 +39,19 @@ impl RewriteKind {
 fn instruction(kind: RewriteKind) -> &'static str {
     match kind {
         RewriteKind::Punchier => {
-            "Rewrite the post punchier: shorter sentences, stronger verbs, cut every word that does no work. Keep the exact meaning and the author's voice."
+            "Rewrite the post punchier for the 0.25s X scroll stop (@VibeMarketer_): open line 1 in <= 12 concrete words showing the tension/problem, use shorter sentences and stronger verbs, cut filler. Optimize for Copy-link/Bookmark/Reply (@benmathew). Keep the exact real facts and author's voice; NEVER invent numbers or emit [brackets]."
         }
         RewriteKind::DeSlop => {
-            "Rewrite the post to remove AI slop: no 'delve', 'game-changer', 'unlock', 'landscape', 'elevate', 'in today's world', no em-dash chains, no generic inspiration. Plain human words, concrete images."
+            "Rewrite the post to remove AI slop and reach-suppression patterns: no 'delve', 'game-changer', 'unlock', 'landscape', 'elevate', 'in today's world', no em-dash chains, no engagement bait ('like if you agree'), no hashtags, no [placeholder] brackets, no generic hype. Plain human words, concrete workflow details."
         }
         RewriteKind::SparkReplies => {
-            "Rewrite the post so it invites replies: keep it tight and end with ONE genuine question people can answer from their own experience."
+            "Rewrite the post to earn Replies and Author Mutual Replies (~28.25x a Like): keep <= 275 chars, open with a sharp falsifiable point, and end with ONE specific practitioner question under 15 words (L83 Smidstrup) peers answer from experience — never vague 'thoughts?' or engagement bait."
         }
         RewriteKind::ThreadToLong => {
-            "The draft is a thread (parts separated by ---). Merge it into ONE long-form post of 2-4 tight paragraphs. Keep every distinct idea; drop repetition; no --- in the output."
+            "The draft is a thread (parts separated by ---). Merge it into ONE long-form post following Data -> Context -> Tension -> Insight -> Action (L74) in 2-4 tight scannable paragraphs built for bookmarks and dwell time. Keep every real detail; drop repetition; no --- in the output."
         }
         RewriteKind::LongToThread => {
-            "The draft is one long post. Split it into a thread of 3-6 posts separated by lines containing only ---. Each post must stand alone and make the reader want the next."
+            "The draft is one long post. Split it into a 3-5 tweet thread separated by lines containing only --- following Data -> Context -> Tension -> Insight -> Action (L74). Tweet 1 MUST hook in <= 12 words on the core friction/stakes; every tweet <= 275 chars and zero invented metrics."
         }
     }
 }
@@ -69,7 +69,7 @@ pub fn rewrite_prompt(kind: RewriteKind, draft: &str, tone: &str, niche: &str) -
         niche.trim()
     };
     format!(
-        "You are rewriting an X post for an account in the {niche} space. Tone: {tone}.\n\n{}\n\nRules: reply with the rewritten text ONLY. No preamble, no options, no explanations, no markdown, no quotes around the text. X posts are plain text.\n\nDraft:\n{draft}",
+        "You are rewriting an X post for an account in the {niche} space. Tone: {tone}.\n\n{}\n\nRules: reply with the rewritten text ONLY. No preamble, no options, no explanations, no markdown, no hashtags, no [bracketed] placeholders, no quotes around the text. X posts are plain text.\n\nDraft:\n{draft}",
         instruction(kind)
     )
 }
@@ -99,7 +99,10 @@ pub fn normalize_for_duplicate(text: &str) -> String {
                 out.push(' ');
                 last_space = true;
             }
-        } else if matches!(ch, '.' | ',' | '!' | '?' | ';' | ':' | '"' | '\'' | '—' | '–') {
+        } else if matches!(
+            ch,
+            '.' | ',' | '!' | '?' | ';' | ':' | '"' | '\'' | '—' | '–'
+        ) {
             // Punctuation does not make a duplicate different.
         } else {
             out.push(ch);
@@ -112,10 +115,7 @@ pub fn normalize_for_duplicate(text: &str) -> String {
 /// The earlier published/drafted text this candidate duplicates, if any.
 /// Exact after normalization, or the candidate repeats the first 80
 /// characters of something already sent — X blocks both.
-pub fn find_duplicate<'a>(
-    candidate: &str,
-    existing: &'a [(String, String)],
-) -> Option<&'a str> {
+pub fn find_duplicate<'a>(candidate: &str, existing: &'a [(String, String)]) -> Option<&'a str> {
     let needle = normalize_for_duplicate(candidate);
     if needle.len() < 10 {
         return None;
@@ -131,7 +131,7 @@ pub fn find_duplicate<'a>(
             .count();
         let shorter = hay.chars().count().min(needle.chars().count());
         let same = hay == needle || (shared >= 80 && shorter >= 80);
-        same.then(|| where_seen.as_str())
+        same.then_some(where_seen.as_str())
     })
 }
 
@@ -151,7 +151,10 @@ mod tests {
         assert!(punch.contains("punchier"));
         assert!(punch.contains("Smart"), "default tone applies");
         let long = rewrite_prompt(RewriteKind::ThreadToLong, "a\n---\nb", "", "");
-        assert!(long.contains("---"), "thread merge prompt mentions the breaks");
+        assert!(
+            long.contains("---"),
+            "thread merge prompt mentions the breaks"
+        );
     }
 
     #[test]
@@ -180,7 +183,10 @@ mod tests {
             "punctuation and spacing do not hide a duplicate"
         );
         assert!(find_duplicate("A completely different post about law", &existing).is_none());
-        assert!(find_duplicate("short", &existing).is_none(), "too short to judge");
+        assert!(
+            find_duplicate("short", &existing).is_none(),
+            "too short to judge"
+        );
         // Repeating the first 80 characters of a sent post is also a duplicate.
         let long = "This is the opening line of a longer post that keeps going and going and then it ends.".to_string();
         let existing = vec![(long.clone(), "sent".to_string())];

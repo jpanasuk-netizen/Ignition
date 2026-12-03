@@ -438,8 +438,7 @@ pub fn refresh_grok_models(root: &Path) -> Vec<GrokModel> {
     let listed = parse_grok_models(&raw);
     if listed.is_empty() {
         return std::fs::read_to_string(root.join("grok-models.txt"))
-            .map(|text| parse_grok_models(&text))
-            .unwrap_or_default();
+            .map_or_else(|_| Vec::new(), |text| parse_grok_models(&text));
     }
     let _ = std::fs::create_dir_all(root);
     let _ = std::fs::write(root.join("grok-models.txt"), raw);
@@ -626,15 +625,13 @@ mod tests {
     /// the one that produced the studio's "returned blank text".
     #[test]
     fn take_outcome_treats_a_failed_exit_as_an_error() {
-        let outcome = take_outcome(
-            1,
-            "Model 'openai' is using its own API key.",
-            "",
-        );
+        let outcome = take_outcome(1, "Model 'openai' is using its own API key.", "");
         let error = outcome.unwrap_err();
         assert!(error.contains("openai"), "the banner is the error: {error}");
         assert!(
-            take_outcome(1, "", "panic: boom").unwrap_err().contains("boom"),
+            take_outcome(1, "", "panic: boom")
+                .unwrap_err()
+                .contains("boom"),
             "stderr wins when there is any"
         );
         assert_eq!(
@@ -655,8 +652,14 @@ mod tests {
     #[test]
     fn an_unpinned_model_prefers_a_real_grok_model() {
         let listed = vec![
-            GrokModel { id: "grok-4.7".into(), is_default: false },
-            GrokModel { id: "grok-4.6".into(), is_default: false },
+            GrokModel {
+                id: "grok-4.7".into(),
+                is_default: false,
+            },
+            GrokModel {
+                id: "grok-4.6".into(),
+                is_default: false,
+            },
         ];
         assert_eq!(
             preferred_model(None, &listed).as_deref(),
@@ -669,7 +672,10 @@ mod tests {
             "a pinned model always wins"
         );
         assert_eq!(preferred_model(None, &[]), None);
-        let openai_only = vec![GrokModel { id: "openai-proxy".into(), is_default: true }];
+        let openai_only = vec![GrokModel {
+            id: "openai-proxy".into(),
+            is_default: true,
+        }];
         assert_eq!(preferred_model(None, &openai_only), None);
     }
 }

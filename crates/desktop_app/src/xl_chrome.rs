@@ -174,7 +174,10 @@ mod tests {
         std::fs::write(legacy.join("Default").join("Cookies"), b"x login").unwrap();
         std::fs::write(legacy.join("Local State"), b"{}").unwrap();
 
-        assert!(migrate_legacy_profile(&legacy, &dir), "first launch copies it");
+        assert!(
+            migrate_legacy_profile(&legacy, &dir),
+            "first launch copies it"
+        );
         assert_eq!(
             std::fs::read(dir.join("Default").join("Cookies")).unwrap(),
             b"x login",
@@ -188,7 +191,10 @@ mod tests {
             profile_has_signin(&dir),
             "Local State and Default/ are what carry the sign-in"
         );
-        assert!(!migrate_legacy_profile(&legacy, &dir), "second launch is a no-op");
+        assert!(
+            !migrate_legacy_profile(&legacy, &dir),
+            "second launch is a no-op"
+        );
     }
 
     /// The real failure: Chrome holds `Cookies` open, so the first pass copies
@@ -207,9 +213,15 @@ mod tests {
         std::fs::create_dir_all(dir.join("Default")).unwrap();
         assert!(!profile_has_signin(&dir));
 
-        assert!(migrate_legacy_profile(&legacy, &dir), "the merge fills the gaps");
+        assert!(
+            migrate_legacy_profile(&legacy, &dir),
+            "the merge fills the gaps"
+        );
         assert!(profile_has_signin(&dir), "the sign-in is complete now");
-        assert_eq!(std::fs::read(dir.join("Local State")).unwrap(), b"the signin");
+        assert_eq!(
+            std::fs::read(dir.join("Local State")).unwrap(),
+            b"the signin"
+        );
         assert_eq!(
             std::fs::read(dir.join("Default").join("Preferences")).unwrap(),
             b"prefs"
@@ -245,8 +257,16 @@ mod tests {
         std::fs::create_dir_all(legacy.join("Default").join("Network")).unwrap();
         std::fs::create_dir_all(dir.join("Default").join("Network")).unwrap();
         let real = vec![7u8; 4096];
-        std::fs::write(legacy.join("Default").join("Network").join("Cookies"), &real).unwrap();
-        std::fs::write(dir.join("Default").join("Network").join("Cookies"), b"empty").unwrap();
+        std::fs::write(
+            legacy.join("Default").join("Network").join("Cookies"),
+            &real,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("Default").join("Network").join("Cookies"),
+            b"empty",
+        )
+        .unwrap();
 
         migrate_legacy_profile(&legacy, &dir);
 
@@ -298,7 +318,10 @@ mod tests {
         );
         assert!(args.iter().any(|arg| arg == "--no-first-run"));
         assert!(args.iter().any(|arg| arg == "--start-minimized"));
-        assert!(args.iter().any(|arg| arg == "--window-position=-32000,-32000"));
+        assert!(
+            args.iter()
+                .any(|arg| arg == "--window-position=-32000,-32000")
+        );
         assert!(!args.iter().any(|arg| arg == "--new-window"));
     }
 }

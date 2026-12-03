@@ -4,21 +4,21 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::{
-    Context, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, SharedString, Styled, div, px,
-    rgb,
-};
+use gpui_kit::{Context, KeyDownEvent, Styled, div, px, rgb};
 use termy_x::draft_edit::{Motion, ReplyEditor, ReplyLayout};
 use termy_x::trends_desk::{
-    PostMethod, SourcePost, StudioQuality, StudioRequest, Surface, TakeProvider, VaultEntry,
-    analyze_post_quality, cycle_hook_id, detect_opencli_handle, hook_by_id, hook_row_label,
-    parse_studio_variants, post_tweet_opencli, run_plain_prompt_with_provider, split_thread_parts,
-    studio_hooks_pack_prompt, studio_post_prompt, studio_sharpen_prompt, within_termy_x_config,
+    FormatBucket, PostMethod, SourcePost, StudioRequest, Surface, TakeProvider, VaultEntry,
+    analyze_post_quality, detect_opencli_handle, normalize_status_target, parse_studio_variants,
+    post_quote_opencli, post_tweet_opencli, run_plain_prompt_with_provider, split_thread_parts,
+    studio_hooks_pack_prompt, studio_post_prompt, studio_sharpen_with_request,
+    within_termy_x_config,
 };
 
 use super::design::*;
-use super::{Field, TrendsDesk, button};
+use super::{Field, TrendsDesk};
+
+#[path = "xl_studio_view.rs"]
+mod studio_view;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StudioGenMode {
@@ -64,6 +64,8 @@ pub(crate) struct StudioUi {
     pub(crate) method: PostMethod,
     pub(crate) tone: String,
     pub(crate) hook_id: Option<u8>,
+    pub(crate) format_bucket: FormatBucket,
+    pub(crate) stanley_format: Option<u16>,
     pub(crate) editor: ReplyEditor,
     pub(crate) layout: ReplyLayout,
     pub(crate) dragging: bool,
@@ -83,6 +85,10 @@ pub(crate) struct StudioUi {
     /// Method, tone, hook and topic chips stay folded until asked for. The
     /// main loop is type or press Draft.
     pub(crate) show_options: bool,
+    /// The four pre-post questions. Your call, not a score, and not saved.
+    pub(crate) pre_post: [bool; 4],
+    pub(crate) show_signal_table: bool,
+    pub(crate) video_notes: bool,
 }
 
 impl Default for StudioUi {
@@ -96,6 +102,8 @@ impl Default for StudioUi {
             method: PostMethod::Auto,
             tone: "Smart".into(),
             hook_id: None,
+            format_bucket: FormatBucket::Any,
+            stanley_format: None,
             editor: ReplyEditor::new(""),
             layout: ReplyLayout::default(),
             dragging: false,
@@ -111,6 +119,9 @@ impl Default for StudioUi {
             generation: 0,
             publish_started: None,
             show_options: false,
+            pre_post: [false; 4],
+            show_signal_table: false,
+            video_notes: false,
         }
     }
 }
@@ -120,7 +131,10 @@ fn studio_clip(text: &str, max: usize) -> String {
     if flat.chars().count() <= max {
         flat
     } else {
-        format!("{}…", flat.chars().take(max.saturating_sub(1)).collect::<String>())
+        format!(
+            "{}…",
+            flat.chars().take(max.saturating_sub(1)).collect::<String>()
+        )
     }
 }
 
@@ -239,10 +253,18 @@ impl TrendsDesk {
             focus: self.settings.focus.clone(),
             reply_as: self.settings.reply_as.clone(),
             quote_url: self.studio.quote_url.clone(),
+            format_bucket: self.studio.format_bucket,
+            stanley_format: self.studio.stanley_format,
         }
     }
 
-    pub(crate) fn open_studio_from_idea(&mut self, t: usize, s: usize, i: usize, cx: &mut Context<Self>) {
+    pub(crate) fn open_studio_from_idea(
+        &mut self,
+        t: usize,
+        s: usize,
+        i: usize,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(topic) = self.dk.map.topics.get(t)
             && let Some(sub) = topic.subtopics.get(s)
             && let Some(idea) = sub.ideas.get(i)
@@ -253,7 +275,10 @@ impl TrendsDesk {
             self.studio.quote_url.clear();
             self.studio.confirm_publish = false;
             self.studio.published_url = None;
-            self.studio.status = format!("Loaded Content Map idea into Studio ({} › {}).", topic.name, sub.name);
+            self.studio.status = format!(
+                "Loaded Content Map idea into Studio ({} › {}).",
+                topic.name, sub.name
+            );
             self.surface = Surface::PostStudio;
             cx.notify();
         }
@@ -282,7 +307,10 @@ impl TrendsDesk {
         self.studio.quote_url.clear();
         self.studio.confirm_publish = false;
         self.studio.published_url = None;
-        self.studio.status = format!("Loaded @{} winner to remix cleanly into your own words.", entry.author.trim_start_matches('@'));
+        self.studio.status = format!(
+            "Loaded @{} winner to remix cleanly into your own words.",
+            entry.author.trim_start_matches('@')
+        );
         self.surface = Surface::PostStudio;
         cx.notify();
     }
@@ -360,7 +388,7 @@ impl TrendsDesk {
         cx.notify();
     }
 
-pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<Self>) {
+    pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<Self>) {
         if self.studio.generating {
             self.studio.status = "Already drafting in Studio…".into();
             cx.notify();
@@ -391,12 +419,9 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
         let prompt = match mode {
             StudioGenMode::Angles => studio_post_prompt(&req),
             StudioGenMode::Hooks => studio_hooks_pack_prompt(&req),
-            StudioGenMode::Sharpen => studio_sharpen_prompt(
-                &current_body,
-                self.studio.method,
-                self.studio.method.is_thread(),
-                &self.studio.tone,
-            ),
+            StudioGenMode::Sharpen => {
+                studio_sharpen_with_request(&req, &current_body, self.studio.method.is_thread())
+            }
             _ => termy_x::trends_desk::rewrite::rewrite_prompt(
                 mode.rewrite_kind()
                     .expect("non-drafting modes all map to a rewrite"),
@@ -506,8 +531,25 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
             cx.notify();
             return;
         }
-        let label = if !self.studio.topic.trim().is_empty() && !self.studio.subtopic.trim().is_empty() {
-            format!("Studio · {} › {}", self.studio.topic.trim(), self.studio.subtopic.trim())
+        let is_quote =
+            self.studio.method == PostMethod::QuoteTake && !self.studio.quote_url.trim().is_empty();
+        let quote_target = is_quote.then(|| normalize_status_target(&self.studio.quote_url));
+        let label = if is_quote {
+            if !self.studio.topic.trim().is_empty() && !self.studio.subtopic.trim().is_empty() {
+                format!(
+                    "Studio · Quote take · {} › {}",
+                    self.studio.topic.trim(),
+                    self.studio.subtopic.trim()
+                )
+            } else {
+                "Studio · Quote take".to_string()
+            }
+        } else if !self.studio.topic.trim().is_empty() && !self.studio.subtopic.trim().is_empty() {
+            format!(
+                "Studio · {} › {}",
+                self.studio.topic.trim(),
+                self.studio.subtopic.trim()
+            )
         } else {
             format!("Studio · {}", self.studio.method.label())
         };
@@ -517,7 +559,7 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
             tone: Some(label),
             source: "termy-xl-studio".into(),
             created_at: termy_x::drafts::timestamp(),
-            reply_to: (!self.studio.quote_url.trim().is_empty()).then(|| self.studio.quote_url.clone()),
+            reply_to: quote_target,
         };
         let id = draft.id.clone();
         match termy_x::drafts::upsert_drafts(&path, vec![draft]) {
@@ -590,8 +632,8 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
             return;
         }
         let body = self.studio.editor.text.trim().to_string();
-        let is_thread = self.studio.method.is_thread()
-            || body.lines().any(|line| line.trim() == "---");
+        let is_thread =
+            self.studio.method.is_thread() || body.lines().any(|line| line.trim() == "---");
         let quality = analyze_post_quality(&body, is_thread);
         if body.is_empty() {
             self.studio.status = "Write a post before publishing. Nothing was posted.".into();
@@ -610,21 +652,19 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
         }
         // Duplicate guard: X blocks repeat text, and posting it again just
         // burns the attempt. Published posts and drafts are both checked.
-        let existing: Vec<(String, String)> = termy_x::trends_desk::mc_schema::published_since(
-            &self.data_root,
-            0,
-        )
-        .into_iter()
-        .map(|(_, _, text, _)| (text, "published".to_string()))
-        .chain(
-            termy_x::drafts::load_drafts(&termy_x::trends_desk::drafts_file(&self.data_root))
+        let existing: Vec<(String, String)> =
+            termy_x::trends_desk::mc_schema::published_since(&self.data_root, 0)
                 .into_iter()
-                .map(|draft| (draft.text, "drafted".to_string())),
-        )
-        .collect();
-        if let Some(where_seen) =
-            termy_x::trends_desk::rewrite::find_duplicate(&body, &existing)
-        {
+                .map(|(_, _, text, _)| (text, "published".to_string()))
+                .chain(
+                    termy_x::drafts::load_drafts(&termy_x::trends_desk::drafts_file(
+                        &self.data_root,
+                    ))
+                    .into_iter()
+                    .map(|draft| (draft.text, "drafted".to_string())),
+                )
+                .collect();
+        if let Some(where_seen) = termy_x::trends_desk::rewrite::find_duplicate(&body, &existing) {
             self.studio.confirm_publish = false;
             self.studio.status = format!(
                 "Duplicate guard: this text is already {where_seen}. X blocks repeat posts — change a few words, or check Done for the original."
@@ -632,12 +672,49 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
             cx.notify();
             return;
         }
+        let is_quote =
+            self.studio.method == PostMethod::QuoteTake && !self.studio.quote_url.trim().is_empty();
+        let quote_target = if is_quote {
+            let normalized = normalize_status_target(&self.studio.quote_url);
+            if !normalized.contains("/status/") {
+                self.studio.status =
+                    "Quote URL must be a valid X post link (or clear Quote URL to post normally)."
+                        .into();
+                self.studio.confirm_publish = false;
+                cx.notify();
+                return;
+            }
+            if is_thread {
+                self.studio.status =
+                    "Quote tweet sends a single post; remove --- breaks or pick Thread.".into();
+                self.studio.confirm_publish = false;
+                cx.notify();
+                return;
+            }
+            if self.studio.media.len() > 1 {
+                self.studio.status =
+                    "OpenCLI quote tweets support at most 1 image; remove extra image(s).".into();
+                self.studio.confirm_publish = false;
+                cx.notify();
+                return;
+            }
+            Some(normalized)
+        } else {
+            None
+        };
         if !self.studio.confirm_publish {
             self.studio.confirm_publish = true;
             self.studio.status = if quality.has_brackets {
                 "Notice: [bracketed] text detected! Replace placeholders or click 'Confirm Publish Now' if intentional.".into()
+            } else if let Some(target) = &quote_target {
+                format!(
+                    "Ready to quote-tweet {target} via OpenCLI. Click 'Confirm Publish Now' to send live."
+                )
             } else if is_thread {
-                format!("Ready to post a {}-part thread to X. Click 'Confirm Publish Now' to send.", quality.parts)
+                format!(
+                    "Ready to post a {}-part thread to X. Click 'Confirm Publish Now' to send.",
+                    quality.parts
+                )
             } else {
                 "Ready to post to X via OpenCLI. Click 'Confirm Publish Now' to send live.".into()
             };
@@ -648,29 +725,46 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
         self.studio.publishing = true;
         self.studio.published_url = None;
         self.studio.publish_started = Some(std::time::Instant::now());
-        self.studio.status = "Publishing to X via OpenCLI…".into();
+        self.studio.status = if quote_target.is_some() {
+            "Publishing quote tweet to X via OpenCLI…".into()
+        } else {
+            "Publishing to X via OpenCLI…".into()
+        };
         let parts = if is_thread {
             split_thread_parts(&body)
         } else {
-            vec![body]
+            vec![body.clone()]
         };
         let media = self.studio.media.clone();
         termy_x::trends_desk::append_desk_log(
             &self.data_root,
             &format!(
-                "publish: start parts={} media={} chars={}",
+                "publish: start parts={} quote={} media={} chars={}",
                 parts.len(),
+                quote_target.is_some(),
                 media.len(),
                 parts.iter().map(|part| part.len()).sum::<usize>(),
             ),
         );
         let bin = self.config.opencli_bin.clone();
         let published_text = parts.join("\n---\n");
+        let quote_body = body;
+        let quote_media = media.clone();
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    post_tweet_opencli(&bin, &termy_x::io::SystemRunner, &parts, &media)
+                    if let Some(target) = quote_target {
+                        post_quote_opencli(
+                            &bin,
+                            &termy_x::io::SystemRunner,
+                            &target,
+                            &quote_body,
+                            &quote_media,
+                        )
+                    } else {
+                        post_tweet_opencli(&bin, &termy_x::io::SystemRunner, &parts, &media)
+                    }
                 })
                 .await;
             let _ = this.update(cx, |desk, cx| {
@@ -786,8 +880,10 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
                         } else {
                             format!("{existing}\n\nReplies worth answering:\n{pulled}")
                         };
-                        desk.studio.status =
-                            format!("Pulled {} replies into Notes — write back to the best one.", rows.len());
+                        desk.studio.status = format!(
+                            "Pulled {} replies into Notes — write back to the best one.",
+                            rows.len()
+                        );
                     }
                     Err(error) => {
                         desk.studio.status = format!("Could not pull replies: {error}");
@@ -834,7 +930,11 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
                         desk.mcp_status = if tools.is_empty() {
                             "MCP connected — the server lists no tools.".into()
                         } else {
-                            format!("MCP connected · {} tools: {}", tools.len(), tools.join(", "))
+                            format!(
+                                "MCP connected · {} tools: {}",
+                                tools.len(),
+                                tools.join(", ")
+                            )
                         };
                     }
                     Err(error) => {
@@ -911,629 +1011,6 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
         cx.notify();
     }
 
-    pub(crate) fn studio_view(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let s = &self.studio;
-        let is_thread = s.method.is_thread()
-            || s.editor.text.lines().any(|line| line.trim() == "---");
-        let quality: StudioQuality = analyze_post_quality(&s.editor.text, is_thread);
-        let caret = s.editor.caret;
-        let editing_body = self.field == Some(Field::StudioBody);
-
-        let mut method_row = div().flex().flex_wrap().gap(px(6.0));
-        for method in PostMethod::ALL {
-            let active = s.method == method;
-            method_row = method_row.child(button(
-                SharedString::from(format!("studio-method-{}", method.id())),
-                method.label(),
-                active,
-                cx.listener(move |this, _, _, cx| {
-                    this.studio.method = method;
-                    this.studio.confirm_publish = false;
-                    cx.notify();
-                }),
-            ));
-        }
-
-        let mut tone_row = div().flex().flex_wrap().items_center().gap(px(6.0));
-        for tone in ["Smart", "Spicy", "Funny", "Supportive"] {
-            let active = s.tone.eq_ignore_ascii_case(tone);
-            tone_row = tone_row.child(button(
-                SharedString::from(format!("studio-tone-{tone}")),
-                tone,
-                active,
-                cx.listener(move |this, _, _, cx| {
-                    this.studio.tone = tone.into();
-                    cx.notify();
-                }),
-            ));
-        }
-        tone_row = tone_row
-            .child(button(
-                "studio-hook-prev",
-                "‹",
-                false,
-                cx.listener(|this, _, _, cx| {
-                    this.studio.hook_id = cycle_hook_id(this.studio.hook_id, -1);
-                    cx.notify();
-                }),
-            ))
-            .child(button(
-                "studio-hook-next",
-                hook_row_label(s.hook_id),
-                s.hook_id.is_some(),
-                cx.listener(|this, _, _, cx| {
-                    this.studio.hook_id = cycle_hook_id(this.studio.hook_id, 1);
-                    cx.notify();
-                }),
-            ));
-
-        let gen_row = div()
-            .flex()
-            .flex_wrap()
-            .gap(px(8.0))
-            .child(button(
-                "studio-gen-angles",
-                if s.generating {
-                    "Drafting…"
-                } else if s.method.is_thread() {
-                    "Draft Thread"
-                } else {
-                    "Draft 3 Angles"
-                },
-                true,
-                cx.listener(|this, _, _, cx| {
-                    this.studio_generate(StudioGenMode::Angles, cx);
-                }),
-            ))
-            .child(button(
-                "studio-gen-hooks",
-                "3 Hooks Only",
-                false,
-                cx.listener(|this, _, _, cx| {
-                    this.studio_generate(StudioGenMode::Hooks, cx);
-                }),
-            ))
-            .child(button(
-                "studio-gen-sharpen",
-                "Sharpen Draft",
-                false,
-                cx.listener(|this, _, _, cx| {
-                    this.studio_generate(StudioGenMode::Sharpen, cx);
-                }),
-            ))
-            .child(button(
-                "studio-insert-sep",
-                "+ --- Thread Split",
-                false,
-                cx.listener(|this, _, _, cx| {
-                    this.studio.editor.insert("\n---\n");
-                    this.studio.confirm_publish = false;
-                    cx.notify();
-                }),
-            ))
-            .child(button(
-                "studio-clear",
-                "Clear",
-                false,
-                cx.listener(|this, _, _, cx| {
-                    this.studio.editor = ReplyEditor::new("");
-                    this.studio.variants.clear();
-                    this.studio.media.clear();
-                    this.studio.quote_url.clear();
-                    this.studio.confirm_publish = false;
-                    this.studio.published_url = None;
-                    this.studio.status = "Cleared Studio editor.".into();
-                    cx.notify();
-                }),
-            ));
-
-        // The one-click rewrite engine. Each runs on the editor's text and
-        // replaces it; the guard explains itself when the box is empty.
-        let rewrite_row = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(6.0))
-            .child(
-                div()
-                    .text_size(px(11.0))
-                    .text_color(rgb(TX_MUTED))
-                    .child("Rewrite:"),
-            )
-            .children(termy_x::trends_desk::rewrite::RewriteKind::ALL.map(|kind| {
-                let mode = match kind {
-                    termy_x::trends_desk::rewrite::RewriteKind::Punchier => {
-                        StudioGenMode::Punchier
-                    }
-                    termy_x::trends_desk::rewrite::RewriteKind::DeSlop => StudioGenMode::DeSlop,
-                    termy_x::trends_desk::rewrite::RewriteKind::SparkReplies => {
-                        StudioGenMode::SparkReplies
-                    }
-                    termy_x::trends_desk::rewrite::RewriteKind::ThreadToLong => {
-                        StudioGenMode::ThreadToLong
-                    }
-                    termy_x::trends_desk::rewrite::RewriteKind::LongToThread => {
-                        StudioGenMode::LongToThread
-                    }
-                };
-                button(
-                    SharedString::from(format!("studio-rewrite-{}", kind.label())),
-                    kind.label(),
-                    false,
-                    cx.listener(move |this, _, _, cx| {
-                        this.studio_generate(mode, cx);
-                    }),
-                )
-            }));
-
-        let mut variant_bar = div().flex().flex_wrap().gap(px(6.0));
-        if s.variants.len() > 1 {
-            for (idx, _v) in s.variants.iter().enumerate() {
-                variant_bar = variant_bar.child(button(
-                    SharedString::from(format!("studio-var-{idx}")),
-                    format!("Angle {}", idx + 1),
-                    s.active_variant == idx,
-                    cx.listener(move |this, _, _, cx| {
-                        if let Some(chosen) = this.studio.variants.get(idx).cloned() {
-                            this.studio.active_variant = idx;
-                            this.studio.editor = ReplyEditor::new(&chosen);
-                            this.studio.confirm_publish = false;
-                            cx.notify();
-                        }
-                    }),
-                ));
-            }
-        }
-
-        let editor_box = div()
-            .id("desk-studio-body")
-            .w_full()
-            .min_w(px(0.0))
-            .min_h(px(120.0))
-            .px(px(12.0))
-            .py(px(10.0))
-            .rounded(px(10.0))
-            .bg(rgb(BG_INPUT))
-            .border_1()
-            .border_color(rgb(if editing_body { AC_CYAN } else { BD_FOCUS }))
-            .cursor_text()
-            .child(if s.editor.text.is_empty() && !editing_body {
-                div()
-                    .text_size(px(14.0))
-                    .text_color(rgb(TX_MUTED))
-                    .child("Click here to write your X post, or press 'Draft 3 Angles' above…")
-                    .into_any_element()
-            } else {
-                self.studio_body_canvas(&s.editor.text, &caret, cx)
-            })
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                    this.field = Some(Field::StudioBody);
-                    this.focus_root_after_click(window, cx);
-                    let index = this
-                        .studio
-                        .layout
-                        .hit(&this.studio.editor.text, event.position.x.into(), event.position.y.into());
-                    let lines = this.studio.layout.lines_for(&this.studio.editor.text);
-                    this.studio
-                        .editor
-                        .click_index(&lines, index, event.click_count.max(1), event.modifiers.shift);
-                    this.studio.dragging = event.click_count <= 1 && !event.modifiers.shift;
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
-            )
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                if this.studio.dragging && event.pressed_button == Some(MouseButton::Left) {
-                    let index = this.studio.layout.hit(
-                        &this.studio.editor.text,
-                        event.position.x.into(),
-                        event.position.y.into(),
-                    );
-                    this.studio.editor.drag_index(index);
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _event: &MouseUpEvent, _, cx| {
-                    if this.studio.dragging {
-                        this.studio.dragging = false;
-                        cx.notify();
-                    }
-                }),
-            );
-
-        let count_line = if is_thread {
-            format!(
-                "Thread · {} parts · max {}/280 weighted chars · {} words opener",
-                quality.parts, quality.max_part_chars, quality.words
-            )
-        } else {
-            format!("{}/280 weighted chars · {} words", quality.max_part_chars, quality.words)
-        };
-
-        let mut coach = {
-            let pre = termy_x::trends_desk::post_studio::preflight_score(&quality);
-            let worst = pre.fixes.first().cloned().unwrap_or_default();
-            let headline = if pre.fixes.is_empty() {
-                format!("Preflight {}/100 — {}", pre.score, pre.verdict)
-            } else {
-                format!("Preflight {}/100 — {} — {}", pre.score, pre.verdict, worst)
-            };
-            section_box()
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .text_size(px(13.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(if quality.over_limit || quality.has_brackets {
-                                    AC_ERROR
-                                } else if pre.score >= 80 {
-                                    AC_OK
-                                } else {
-                                    AC_GOLD
-                                }))
-                                .child(headline),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.0))
-                                .text_color(rgb(if quality.over_limit { AC_ERROR } else { TX_SECONDARY }))
-                                .child(count_line),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(rgb(TX_SECONDARY))
-                        .whitespace_normal()
-                        .child(quality.dan_koe.marks()),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(rgb(AC_CYAN))
-                        .whitespace_normal()
-                        .child(match (quality.matched_hook_id, quality.matched_hook_name) {
-                            (Some(id), Some(name)) => {
-                                format!("Ben Chan Hook match: #{id:02} {name} ✓")
-                            }
-                            _ => "Ben Chan Hook: optional — click Hook selector above to frame an opener.".into(),
-                        }),
-                )
-        };
-        for tip in &quality.tips {
-            coach = coach.child(
-                div()
-                    .text_size(px(12.0))
-                    .whitespace_normal()
-                    .text_color(rgb(if tip.contains("bracketed") || tip.contains("exceeds") || tip.contains("short") {
-                        AC_GOLD
-                    } else {
-                        TX_SECONDARY
-                    }))
-                    .child(format!("• {tip}")),
-            );
-        }
-
-        let publish_label = if s.publishing {
-            "Publishing…"
-        } else if s.confirm_publish {
-            "Confirm Publish Now →"
-        } else if is_thread {
-            "Publish Thread to X"
-        } else {
-            "Publish to X"
-        };
-
-        let publish_row = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap(px(8.0))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(px(8.0))
-                    .child(button(
-                        "studio-media-pick",
-                        if s.media.is_empty() {
-                            "Attach Images".into()
-                        } else {
-                            format!("Images ({})", s.media.len())
-                        },
-                        !s.media.is_empty(),
-                        cx.listener(|this, _, _, cx| {
-                            this.studio_pick_images(cx);
-                        }),
-                    ))
-                    .children((!s.media.is_empty()).then(|| {
-                        button(
-                            "studio-media-clear",
-                            "Clear img",
-                            false,
-                            cx.listener(|this, _, _, cx| {
-                                this.studio.media.clear();
-                                cx.notify();
-                            }),
-                        )
-                    }))
-                    .child(button(
-                        "studio-save-draft",
-                        "Save to Drafts",
-                        false,
-                        cx.listener(|this, _, _, cx| {
-                            this.studio_save_draft(cx);
-                        }),
-                    ))
-                    .child(button(
-                        "studio-copy",
-                        "Copy",
-                        false,
-                        cx.listener(|this, _, _, cx| {
-                            let text = this.studio.editor.text.clone();
-                            this.copy_text(&text, cx);
-                            this.studio.status = termy_x::trends_desk::copied_mark().into();
-                            cx.notify();
-                        }),
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(px(8.0))
-                    .children(s.confirm_publish.then(|| {
-                        button(
-                            "studio-publish-cancel",
-                            "Cancel",
-                            false,
-                            cx.listener(|this, _, _, cx| {
-                                this.studio.confirm_publish = false;
-                                this.studio.status = "Publish cancelled. Nothing was posted.".into();
-                                cx.notify();
-                            }),
-                        )
-                    }))
-                    .child(
-                        div()
-                            .id("studio-publish-btn")
-                            .px(px(16.0))
-                            .py(px(8.0))
-                            .rounded(px(8.0))
-                            .bg(rgb(if s.confirm_publish { AC_GOLD } else { AC_CYAN }))
-                            .text_size(px(14.0))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(TX_INVERSE))
-                            .cursor_pointer()
-                            .child(publish_label)
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _, _, cx| {
-                                    this.studio_publish_click(cx);
-                                    cx.stop_propagation();
-                                }),
-                            ),
-                    ),
-            );
-
-        let audience_line = if self.dk.map.point_a.is_empty() && self.dk.map.point_b.is_empty() {
-            "Tip: Fill Content Map (Point A → Point B) so Studio tailors every post to your audience.".to_string()
-        } else {
-            format!(
-                "Audience: {}  →  {}",
-                studio_clip(&self.dk.map.point_a, 42),
-                studio_clip(&self.dk.map.point_b, 42)
-            )
-        };
-
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(
-                div()
-                    .text_size(px(16.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(AC_CYAN))
-                    .child("Write"),
-            )
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(rgb(TX_SECONDARY))
-                    .whitespace_normal()
-                    .child(
-                        "Type your post below, or press Draft and it writes for you — straight away, no setup needed.",
-                    ),
-            )
-            .children((!s.status.is_empty() || s.publishing).then(|| {
-                // While a publish runs the status line is live: seconds tick
-                // up and the message escalates, so a 60-second send never
-                // looks frozen.
-                let text = if s.publishing {
-                    publish_status_line(
-                        s.publish_started
-                            .map(|started| started.elapsed().as_secs())
-                            .unwrap_or(0),
-                    )
-                } else {
-                    s.status.clone()
-                };
-                div()
-                    .p(px(8.0))
-                    .rounded(px(8.0))
-                    .bg(rgb(BG_ACTIVE))
-                    .text_size(px(13.0))
-                    .text_color(rgb(if s.publishing { AC_CYAN } else { AC_GOLD }))
-                    .whitespace_normal()
-                    .child(text)
-            }))
-            .children(s.published_url.as_ref().map(|url| {
-                let open_url = url.clone();
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(rgb(AC_OK))
-                            .child(format!("Live: {url}")),
-                    )
-                    .child(button(
-                        "studio-open-live",
-                        "Open post",
-                        false,
-                        cx.listener(move |_, _, _, _| {
-                            let _ = webbrowser::open(&open_url);
-                        }),
-                    ))
-                    .into_any_element()
-            }))
-            // The main loop: draft buttons, then the editor. Everything else
-            // is optional and folded below.
-            .child(gen_row)
-            .child(rewrite_row)
-            .child(variant_bar)
-            .child(editor_box)
-            .child(coach)
-            .child(publish_row)
-            .child(button(
-                "studio-toggle-options",
-                if s.show_options {
-                    "Hide options"
-                } else {
-                    "More options — idea, method, tone, hook"
-                },
-                s.show_options,
-                cx.listener(|this, _, _, cx| {
-                    this.studio.show_options = !this.studio.show_options;
-                    cx.notify();
-                }),
-            ))
-            .children(s.show_options.then(|| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.0))
-                    .child(
-                        section_box()
-                            .child(
-                                div()
-                                    .text_size(px(13.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(TX_PRIMARY))
-                                    .child("Idea & angle"),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_wrap()
-                                    .gap(px(6.0))
-                                    .child(self.field_chip(
-                                        "studio-topic",
-                                        "Topic",
-                                        &s.topic,
-                                        Field::StudioTopic,
-                                        cx,
-                                    ))
-                                    .child(self.field_chip(
-                                        "studio-idea",
-                                        "Core idea",
-                                        &s.idea,
-                                        Field::StudioIdea,
-                                        cx,
-                                    ))
-                                    .child(self.field_chip(
-                                        "studio-notes",
-                                        "Proof / Notes",
-                                        &s.notes,
-                                        Field::StudioNotes,
-                                        cx,
-                                    )),
-                            )
-                            .children((!s.quote_url.trim().is_empty()).then(|| {
-                                div()
-                                    .flex()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap(px(8.0))
-                                    .child(
-                                        div()
-                                            .text_size(px(11.0))
-                                            .text_color(rgb(AC_CYAN))
-                                            .child(format!(
-                                                "Quoting / referencing: {}",
-                                                s.quote_url
-                                            )),
-                                    )
-                                    .child(button(
-                                        "studio-pull-replies",
-                                        "Pull first replies",
-                                        false,
-                                        cx.listener(|this, _, _, cx| {
-                                            this.studio_pull_replies(cx);
-                                        }),
-                                    ))
-                            }))
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(rgb(TX_MUTED))
-                                    .whitespace_normal()
-                                    .child(audience_line),
-                            ),
-                    )
-                    .child(
-                        section_box()
-                            .child(
-                                div()
-                                    .text_size(px(13.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(TX_PRIMARY))
-                                    .child("Method, hook & packaging"),
-                            )
-                            .child(method_row)
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(rgb(TX_SECONDARY))
-                                    .whitespace_normal()
-                                    .child(s.method.short_help().to_string()),
-                            )
-                            .child(tone_row)
-                            .children(
-                                s.hook_id
-                                    .and_then(hook_by_id)
-                                    .map(|h| {
-                                        div()
-                                            .text_size(px(11.0))
-                                            .text_color(rgb(AC_GOLD))
-                                            .whitespace_normal()
-                                            .child(format!(
-                                                "Hook #{:02} ({}) template: {}",
-                                                h.id, h.name, h.template
-                                            ))
-                                    }),
-                            ),
-                    )
-                    .into_any_element()
-            }))
-            .into_any_element()
-    }
-
     pub fn is_focused(&self, window: &gpui_kit::Window) -> bool {
         self.focus_handle.is_focused(window) || self.search_focus.is_focused(window)
     }
@@ -1552,8 +1029,8 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
         Some(match field {
             Field::Focus => &self.focus_text,
             Field::ReplyAs => &self.settings.reply_as,
-        Field::McpUrl => &self.settings.mcp_url,
-        Field::McpTokenEnv => &self.settings.mcp_token_env,
+            Field::McpUrl => &self.settings.mcp_url,
+            Field::McpTokenEnv => &self.settings.mcp_token_env,
             Field::Filter => &self.filter_text,
             Field::TopicName => &self.topic_name,
             Field::TopicDesc => &self.topic_desc,
@@ -1575,7 +1052,9 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
             Field::StudioSubtopic => &self.studio.subtopic,
             Field::StudioIdea => &self.studio.idea,
             Field::StudioNotes => &self.studio.notes,
+            Field::StudioQuote => &self.studio.quote_url,
             Field::StudioBody => return None,
+            Field::OperatorLine => &self.dk.operator_draft,
         })
     }
 
@@ -1583,8 +1062,8 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
         Some(match field {
             Field::Focus => &mut self.focus_text,
             Field::ReplyAs => &mut self.settings.reply_as,
-        Field::McpUrl => &mut self.settings.mcp_url,
-        Field::McpTokenEnv => &mut self.settings.mcp_token_env,
+            Field::McpUrl => &mut self.settings.mcp_url,
+            Field::McpTokenEnv => &mut self.settings.mcp_token_env,
             Field::Filter => &mut self.filter_text,
             Field::TopicName => &mut self.topic_name,
             Field::TopicDesc => &mut self.topic_desc,
@@ -1606,7 +1085,9 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
             Field::StudioSubtopic => &mut self.studio.subtopic,
             Field::StudioIdea => &mut self.studio.idea,
             Field::StudioNotes => &mut self.studio.notes,
+            Field::StudioQuote => &mut self.studio.quote_url,
             Field::StudioBody => return None,
+            Field::OperatorLine => &mut self.dk.operator_draft,
         })
     }
 
@@ -1616,17 +1097,30 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
             self.studio.confirm_publish = false;
             return;
         }
+        if self.surface == Surface::Draft
+            && self
+                .list_pick
+                .as_deref()
+                .is_some_and(|pick| pick.starts_with("draft:"))
+            && let Some(mut editor) = self.reply_edit.clone()
+        {
+            editor.paste(text);
+            self.draft_text = editor.text.clone();
+            self.reply_edit = Some(editor);
+            return;
+        }
         if let Some(field) = self.field
             && let Some(target) = self.active_field_mut(field)
         {
-            let clean: String = text.chars().filter(|ch| *ch != '\r' && *ch != '\n').collect();
-            let cap: usize = if matches!(
-                field,
-                Field::StudioIdea | Field::StudioNotes | Field::StudioTopic
-            ) {
-                1000
-            } else {
-                240
+            let clean: String = text
+                .chars()
+                .filter(|ch| *ch != '\r' && *ch != '\n')
+                .collect();
+            let cap: usize = match field {
+                Field::StudioIdea | Field::StudioNotes | Field::StudioTopic => 1000,
+                Field::StudioQuote => 400,
+                Field::OperatorLine => 280,
+                _ => 240,
             };
             let take = cap.saturating_sub(target.chars().count());
             target.extend(clean.chars().take(take));
@@ -1641,10 +1135,8 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
                 if let Some(pop) = self.popout.as_mut() {
                     pop.draft = next.clone();
                     let id = pop.card_id.clone();
-                    self.card_replies.insert(
-                        id,
-                        termy_x::trends_desk::ReplyPhase::Editing { text: next },
-                    );
+                    self.card_replies
+                        .insert(id, termy_x::trends_desk::ReplyPhase::Editing { text: next });
                 }
                 self.reply_edit = Some(editor);
             }
@@ -1686,10 +1178,11 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
             self.studio.editor.select_all();
         } else if (self.popout.as_ref().is_some_and(|pop| pop.open)
             || self.surface == Surface::Draft)
-            && let Some(mut editor) = self.reply_edit.clone() {
-                editor.select_all();
-                self.reply_edit = Some(editor);
-            }
+            && let Some(mut editor) = self.reply_edit.clone()
+        {
+            editor.select_all();
+            self.reply_edit = Some(editor);
+        }
     }
 
     pub(crate) fn edit_active_field_key(
@@ -1731,13 +1224,11 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
         let Some(target) = self.active_field_mut(field) else {
             return false;
         };
-        let cap: usize = if matches!(
-            field,
-            Field::StudioIdea | Field::StudioNotes | Field::StudioTopic
-        ) {
-            1000
-        } else {
-            240
+        let cap: usize = match field {
+            Field::StudioIdea | Field::StudioNotes | Field::StudioTopic => 1000,
+            Field::StudioQuote => 400,
+            Field::OperatorLine => 280,
+            _ => 240,
         };
         if key == "backspace" {
             target.pop();
@@ -1796,8 +1287,14 @@ mod tests {
     #[test]
     fn draft_always_has_a_source_until_the_niche_is_empty() {
         assert_eq!(draft_source("AI", "", "", ""), Ok("your idea"));
-        assert_eq!(draft_source("", "the sponge trick", "", ""), Ok("your idea"));
-        assert_eq!(draft_source("", "", "a story from today", ""), Ok("your idea"));
+        assert_eq!(
+            draft_source("", "the sponge trick", "", ""),
+            Ok("your idea")
+        );
+        assert_eq!(
+            draft_source("", "", "a story from today", ""),
+            Ok("your idea")
+        );
         assert_eq!(draft_source("", "", "", "AI"), Ok("your niche"));
         assert_eq!(draft_source("  ", "", "  ", "  law  "), Ok("your niche"));
         let empty = draft_source("", "", "", "");
@@ -1815,9 +1312,15 @@ mod tests {
     fn publish_status_ticks_and_escalates() {
         let early = publish_status_line(3);
         assert!(early.contains("3s"), "{early}");
-        assert!(!early.contains("usually"), "no lecture in the first seconds");
+        assert!(
+            !early.contains("usually"),
+            "no lecture in the first seconds"
+        );
         let middle = publish_status_line(40);
-        assert!(middle.contains("40s") && middle.contains("20-60 seconds"), "{middle}");
+        assert!(
+            middle.contains("40s") && middle.contains("20-60 seconds"),
+            "{middle}"
+        );
         let late = publish_status_line(90);
         assert!(late.contains("90s"), "{late}");
         assert!(
@@ -1834,8 +1337,7 @@ mod tests {
         assert!(hint.contains("change a few words"), "{hint}");
         assert!(publish_failure_hint("Rate limit exceeded").contains("wait a minute"));
         assert!(
-            publish_failure_hint("Connection refused")
-                .is_empty(),
+            publish_failure_hint("Connection refused").is_empty(),
             "a plain network error needs no anti-spam lecture"
         );
     }

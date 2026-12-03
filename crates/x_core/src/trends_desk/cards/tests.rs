@@ -619,5 +619,7 @@ fn active_picker_and_parse_fallback_default_to_cmcd() {
     assert_eq!(TakeProvider::Cmcd.caption(), "Provider · cmcd");
     assert_eq!(TakeProvider::Free.caption(), "Provider · cmcd");
     assert!(reply_is_status("cmcd · timed out"));
-    assert!(reply_is_status("cmcd CLI (commandcode) was not found. Nothing was drafted."));
+    assert!(reply_is_status(
+        "cmcd CLI (commandcode) was not found. Nothing was drafted."
+    ));
 }

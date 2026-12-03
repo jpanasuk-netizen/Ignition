@@ -50,6 +50,7 @@ const OPTIONAL_LEGACY_FILES: &[&[&str]] = &[
     &["content_map.json"],
     &["viral_vault.json"],
     &["brand_playbook.json"],
+    &["viral_operator.json"],
     &["trends-desk", "settings.json"],
 ];
 
@@ -67,7 +68,8 @@ fn copy_file_if_missing(from: &Path, to: &Path) -> bool {
 
 /// Copy a previous `Termy XL` data folder into `Ignition` the first time it
 /// runs, and backfill any missing optional files (`content_map.json`,
-/// `viral_vault.json`, `brand_playbook.json`, `trends-desk/settings.json`)
+/// `viral_vault.json`, `brand_playbook.json`, `viral_operator.json`,
+/// `trends-desk/settings.json`)
 /// once if absent in `Ignition` and present in `Termy XL`. Never overwrites,
 /// never deletes or renames the old folder, and never fails a launch.
 pub fn migrate_legacy_root(base: &Path, root: &Path) -> bool {
@@ -293,14 +295,20 @@ mod tests {
         std::fs::write(legacy.join("pack.json"), b"{\"receipts\":[]}").unwrap();
         let root = base.path().join("Ignition");
 
-        assert!(migrate_legacy_root(base.path(), &root), "first run migrates");
+        assert!(
+            migrate_legacy_root(base.path(), &root),
+            "first run migrates"
+        );
         assert_eq!(
             std::fs::read(root.join("desk.db")).unwrap(),
             b"the real database",
             "the desk database comes along"
         );
         assert!(root.join("pack.json").exists());
-        assert!(!migrate_legacy_root(base.path(), &root), "second run is a no-op");
+        assert!(
+            !migrate_legacy_root(base.path(), &root),
+            "second run is a no-op"
+        );
 
         std::fs::write(root.join("desk.db"), b"newer data").unwrap();
         assert!(!migrate_legacy_root(base.path(), &root));
@@ -327,7 +335,12 @@ mod tests {
         std::fs::write(legacy.join("content_map.json"), b"{\"topics\":[]}").unwrap();
         std::fs::write(legacy.join("viral_vault.json"), b"{\"entries\":[1]}").unwrap();
         std::fs::write(legacy.join("brand_playbook.json"), b"{\"done\":[\"1:0\"]}").unwrap();
-        std::fs::write(legacy.join(DIR_NAME).join("settings.json"), b"{\"focus\":\"AI\"}").unwrap();
+        std::fs::write(legacy.join("viral_operator.json"), b"{\"hand_run\":false}").unwrap();
+        std::fs::write(
+            legacy.join(DIR_NAME).join("settings.json"),
+            b"{\"focus\":\"AI\"}",
+        )
+        .unwrap();
 
         std::fs::write(root.join("desk.db"), b"live ignition db").unwrap();
         std::fs::write(root.join("viral_vault.json"), b"live ignition vault").unwrap();
@@ -336,7 +349,10 @@ mod tests {
             migrate_legacy_root(base.path(), &root),
             "missing optional files should backfill even when desk.db exists"
         );
-        assert_eq!(std::fs::read(root.join("desk.db")).unwrap(), b"live ignition db");
+        assert_eq!(
+            std::fs::read(root.join("desk.db")).unwrap(),
+            b"live ignition db"
+        );
         assert_eq!(
             std::fs::read(root.join("viral_vault.json")).unwrap(),
             b"live ignition vault"
@@ -350,10 +366,17 @@ mod tests {
             b"{\"done\":[\"1:0\"]}"
         );
         assert_eq!(
+            std::fs::read(root.join("viral_operator.json")).unwrap(),
+            b"{\"hand_run\":false}"
+        );
+        assert_eq!(
             std::fs::read(root.join(DIR_NAME).join("settings.json")).unwrap(),
             b"{\"focus\":\"AI\"}"
         );
-        assert!(legacy.join("content_map.json").is_file(), "legacy must never be deleted");
+        assert!(
+            legacy.join("content_map.json").is_file(),
+            "legacy must never be deleted"
+        );
         assert!(
             !migrate_legacy_root(base.path(), &root),
             "second pass is a no-op once optional files exist"

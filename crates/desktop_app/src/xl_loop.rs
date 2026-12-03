@@ -11,9 +11,10 @@ use gpui_kit::{
     Context, FontWeight, IntoElement, ParentElement, SharedString, Styled, div, px, rgb,
 };
 use termy_x::trends_desk::{
-    ContentMap, MapPick, SourcePost, VaultEntry, ViralFlag, ViralVault, hook_check,
-    hook_pattern_report, load_content_map, load_vault, map_draft, opener_report, parse_ai_reasons,
-    save_content_map, save_vault, vault_reasons_prompt, viral_flags, within_termy_x_config,
+    AngleShape, ContentMap, FunnelJob, MapPick, OperatorBoard, ProofMode, SourcePost, VaultEntry,
+    ViralFlag, ViralVault, hook_check, hook_pattern_report, load_content_map, load_operator,
+    load_vault, map_draft, opener_report, parse_ai_reasons, save_content_map, save_operator,
+    save_vault, vault_reasons_prompt, viral_flags, within_termy_x_config,
 };
 
 use super::design::*;
@@ -29,6 +30,39 @@ pub(crate) enum LoopConfirm {
     RemoveIdea(usize, usize, usize),
     RemoveVault(String),
     ResetPlaybook,
+    ResetOperator,
+}
+
+/// The one text field on the Equation tab. Keystrokes land in `operator_draft`
+/// and are copied into the board when typing pauses, so the desk file is not
+/// rewritten per character.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OperatorSlot {
+    Niche,
+    Offer,
+    Audience,
+    Hours,
+    ChannelName(usize),
+    ChannelFollowers(usize),
+    WatchHandle,
+    WatchUrl,
+    OutlierUrl,
+    OutlierTopic,
+    OutlierCount,
+    OutlierUsual,
+    OutlierEditTopic(usize),
+    OutlierEditUsual(usize),
+    AngleTopic,
+    AngleOnly,
+    SelectedTopic,
+    SelectedOnly,
+    Title(usize),
+    Image,
+    Hook(usize),
+    Promise,
+    Cta,
+    WinningTopic,
+    Guess,
 }
 
 #[derive(Default)]
@@ -38,6 +72,32 @@ pub(crate) struct LoopUi {
     pub(crate) input: String,
     pub(crate) vault: ViralVault,
     pub(crate) playbook: termy_x::trends_desk::PlaybookProgress,
+    pub(crate) operator: OperatorBoard,
+    pub(crate) operator_step: u8,
+    pub(crate) operator_slot: Option<OperatorSlot>,
+    pub(crate) operator_draft: String,
+    pub(crate) operator_dirty: bool,
+    pub(crate) operator_dirty_since: Option<std::time::Instant>,
+    pub(crate) operator_angle: String,
+    pub(crate) watch_handle: String,
+    pub(crate) watch_url: String,
+    pub(crate) watch_platform: String,
+    pub(crate) outlier_url: String,
+    pub(crate) outlier_topic: String,
+    pub(crate) outlier_count: String,
+    pub(crate) outlier_usual: String,
+    pub(crate) angle_topic: String,
+    pub(crate) angle_only: String,
+    pub(crate) angle_proof: ProofMode,
+    pub(crate) angle_funnel: FunnelJob,
+    pub(crate) angle_shape: AngleShape,
+    pub(crate) guess_line: String,
+    /// Reference-weight table open on the Equation tab. Not saved.
+    pub(crate) show_signals: bool,
+    /// Attention studies open on a narrow Playbook. Not saved.
+    pub(crate) show_attention: bool,
+    pub(crate) reply_checks: [bool; 4],
+    pub(crate) reply_checks_for: String,
     pub(crate) open_step: Option<u8>,
     pub(crate) open_all_steps: bool,
     pub(crate) pending_confirm: Option<LoopConfirm>,
@@ -111,6 +171,7 @@ impl LoopUi {
             map: load_content_map(root),
             vault: load_vault(root),
             playbook: termy_x::trends_desk::load_playbook(root),
+            operator: load_operator(root),
             ..Self::default()
         }
     }
@@ -167,7 +228,9 @@ pub(crate) fn is_valid_http_url(url: &str) -> bool {
     !host.is_empty()
         && !host.starts_with('.')
         && !host.ends_with('.')
-        && !trimmed.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+        && !trimmed
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
 }
 
 impl TrendsDesk {
@@ -193,13 +256,284 @@ impl TrendsDesk {
         }
     }
 
+    pub(crate) fn save_operator_file(&mut self) {
+        if !self.writable {
+            self.dk.note = "The data folder is read-only. The equation was not saved.".into();
+            return;
+        }
+        if let Err(error) = save_operator(&self.data_root, &self.dk.operator) {
+            self.dk.note = format!("Equation save failed: {error}");
+        }
+    }
+
+    /// Copy the active equation chip into the board, then write the file.
+    /// Called when typing pauses and when leaving the tab. Not called per key.
+    pub(crate) fn flush_operator_if_dirty(&mut self) {
+        if !self.dk.operator_dirty {
+            return;
+        }
+        self.commit_operator_draft();
+        self.dk.operator_dirty = false;
+        self.dk.operator_dirty_since = None;
+        self.save_operator_file();
+    }
+
+    pub(crate) fn operator_week_ending(&self) -> Option<String> {
+        let today = self.ignition.as_ref()?.date.clone();
+        if today.trim().is_empty() {
+            None
+        } else {
+            Some(termy_x::trends_desk::week_ending_sunday(&today))
+        }
+    }
+
+    pub(crate) fn operator_angle_id(&self) -> Option<String> {
+        if !self.dk.operator_angle.is_empty()
+            && self
+                .dk
+                .operator
+                .angles
+                .iter()
+                .any(|angle| angle.id == self.dk.operator_angle)
+        {
+            Some(self.dk.operator_angle.clone())
+        } else {
+            self.dk
+                .operator
+                .angles
+                .first()
+                .map(|angle| angle.id.clone())
+        }
+    }
+
+    pub(crate) fn focus_operator_slot(&mut self, slot: OperatorSlot) {
+        if self.field == Some(Field::OperatorLine) && self.dk.operator_slot != Some(slot) {
+            self.commit_operator_draft();
+        }
+        if self.dk.operator_slot != Some(slot) || self.field != Some(Field::OperatorLine) {
+            self.dk.operator_draft = self.operator_slot_value(slot);
+            self.dk.operator_slot = Some(slot);
+        }
+        self.field = Some(Field::OperatorLine);
+    }
+
+    pub(crate) fn operator_slot_value(&self, slot: OperatorSlot) -> String {
+        let angle_id = self.operator_angle_id();
+        let board = &self.dk.operator;
+        let package = angle_id.as_deref().and_then(|id| board.package_for(id));
+        let angle = angle_id
+            .as_deref()
+            .and_then(|id| board.angles.iter().find(|angle| angle.id == id));
+        match slot {
+            OperatorSlot::Niche => board.profile.niche.clone(),
+            OperatorSlot::Offer => board.profile.offer.clone(),
+            OperatorSlot::Audience => board.profile.audience.clone(),
+            OperatorSlot::Hours => board
+                .profile
+                .hours_per_week
+                .map_or(String::new(), |hours| hours.to_string()),
+            OperatorSlot::ChannelName(index) => board
+                .channels
+                .get(index)
+                .map_or(String::new(), |channel| channel.name.clone()),
+            OperatorSlot::ChannelFollowers(index) => board
+                .channels
+                .get(index)
+                .and_then(|channel| channel.followers.as_ref())
+                .filter(|figure| figure.as_measured().is_some())
+                .map_or(String::new(), |figure| figure.value.to_string()),
+            OperatorSlot::WatchHandle => self.dk.watch_handle.clone(),
+            OperatorSlot::WatchUrl => self.dk.watch_url.clone(),
+            OperatorSlot::OutlierUrl => self.dk.outlier_url.clone(),
+            OperatorSlot::OutlierTopic => self.dk.outlier_topic.clone(),
+            OperatorSlot::OutlierCount => self.dk.outlier_count.clone(),
+            OperatorSlot::OutlierUsual => self.dk.outlier_usual.clone(),
+            OperatorSlot::OutlierEditTopic(index) => board
+                .outliers
+                .get(index)
+                .map_or(String::new(), |outlier| outlier.topic.clone()),
+            OperatorSlot::OutlierEditUsual(index) => board
+                .outliers
+                .get(index)
+                .and_then(|outlier| outlier.account_usual.as_ref())
+                .filter(|figure| figure.as_measured().is_some())
+                .map_or(String::new(), |figure| figure.value.to_string()),
+            OperatorSlot::AngleTopic => self.dk.angle_topic.clone(),
+            OperatorSlot::AngleOnly => self.dk.angle_only.clone(),
+            OperatorSlot::SelectedTopic => angle.map_or(String::new(), |angle| angle.topic.clone()),
+            OperatorSlot::SelectedOnly => angle.map_or(String::new(), |angle| angle.only_i.clone()),
+            OperatorSlot::Title(index) => package
+                .and_then(|package| package.titles.get(index))
+                .map_or(String::new(), Clone::clone),
+            OperatorSlot::Image => {
+                package.map_or(String::new(), |package| package.image_brief.clone())
+            }
+            OperatorSlot::Hook(index) => package
+                .and_then(|package| package.hooks.get(index))
+                .map_or(String::new(), Clone::clone),
+            OperatorSlot::Promise => {
+                package.map_or(String::new(), |package| package.promise.clone())
+            }
+            OperatorSlot::Cta => package.map_or(String::new(), |package| package.cta.clone()),
+            OperatorSlot::WinningTopic => board
+                .latest_review()
+                .map_or(String::new(), |review| review.winning_topic.clone()),
+            OperatorSlot::Guess => self.dk.guess_line.clone(),
+        }
+    }
+
+    pub(crate) fn commit_operator_draft(&mut self) {
+        let Some(slot) = self.dk.operator_slot else {
+            return;
+        };
+        let text = self.dk.operator_draft.clone();
+        let angle_id = self.operator_angle_id();
+        let mut changed = false;
+        match slot {
+            OperatorSlot::Niche => {
+                let next = text.trim().to_string();
+                if self.dk.operator.profile.niche != next {
+                    self.dk.operator.profile.niche = next;
+                    changed = true;
+                }
+            }
+            OperatorSlot::Offer => {
+                let next = text.trim().to_string();
+                if self.dk.operator.profile.offer != next {
+                    self.dk.operator.profile.offer = next;
+                    changed = true;
+                }
+            }
+            OperatorSlot::Audience => {
+                let next = text.trim().to_string();
+                if self.dk.operator.profile.audience != next {
+                    self.dk.operator.profile.audience = next;
+                    changed = true;
+                }
+            }
+            OperatorSlot::Hours => match self.dk.operator.set_hours_text(&text) {
+                Ok(()) => changed = true,
+                Err(error) => self.dk.note = error,
+            },
+            OperatorSlot::ChannelName(index) => {
+                self.dk.operator.set_channel_name(index, &text);
+                changed = true;
+            }
+            OperatorSlot::ChannelFollowers(index) => {
+                match self.dk.operator.set_followers_text(index, &text) {
+                    Ok(()) => changed = true,
+                    Err(error) => self.dk.note = error,
+                }
+            }
+            OperatorSlot::WatchHandle => {
+                self.dk.watch_handle = text.trim().trim_start_matches('@').to_string();
+            }
+            OperatorSlot::WatchUrl => self.dk.watch_url = text.trim().to_string(),
+            OperatorSlot::OutlierUrl => self.dk.outlier_url = text.trim().to_string(),
+            OperatorSlot::OutlierTopic => {
+                self.dk.outlier_topic = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            }
+            OperatorSlot::OutlierCount => self.dk.outlier_count = text.trim().to_string(),
+            OperatorSlot::OutlierUsual => self.dk.outlier_usual = text.trim().to_string(),
+            OperatorSlot::OutlierEditTopic(index) => {
+                self.dk.operator.set_outlier_topic(index, &text);
+                changed = true;
+            }
+            OperatorSlot::OutlierEditUsual(index) => {
+                match self.dk.operator.set_outlier_usual(index, &text) {
+                    Ok(()) => changed = true,
+                    Err(error) => self.dk.note = error,
+                }
+            }
+            OperatorSlot::AngleTopic => {
+                self.dk.angle_topic = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            }
+            OperatorSlot::AngleOnly => {
+                self.dk.angle_only = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            }
+            OperatorSlot::SelectedTopic => {
+                if let Some(id) = angle_id.as_deref()
+                    && let Some(angle) = self.dk.operator.angle_mut(id)
+                {
+                    angle.topic = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    changed = true;
+                }
+            }
+            OperatorSlot::SelectedOnly => {
+                if let Some(id) = angle_id.as_deref()
+                    && let Some(angle) = self.dk.operator.angle_mut(id)
+                {
+                    angle.only_i = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    changed = true;
+                }
+            }
+            OperatorSlot::Title(index) => {
+                if let Some(id) = angle_id.as_deref()
+                    && let Some(package) = self.dk.operator.package_mut(id)
+                    && let Some(slot) = package.titles.get_mut(index)
+                {
+                    *slot = text.trim().to_string();
+                    changed = true;
+                }
+            }
+            OperatorSlot::Hook(index) => {
+                if let Some(id) = angle_id.as_deref()
+                    && let Some(package) = self.dk.operator.package_mut(id)
+                    && let Some(slot) = package.hooks.get_mut(index)
+                {
+                    *slot = text.trim().to_string();
+                    changed = true;
+                }
+            }
+            OperatorSlot::Image => {
+                if let Some(id) = angle_id.as_deref()
+                    && let Some(package) = self.dk.operator.package_mut(id)
+                {
+                    package.image_brief = text.trim().to_string();
+                    changed = true;
+                }
+            }
+            OperatorSlot::Promise => {
+                if let Some(id) = angle_id.as_deref()
+                    && let Some(package) = self.dk.operator.package_mut(id)
+                {
+                    package.promise = text.trim().to_string();
+                    changed = true;
+                }
+            }
+            OperatorSlot::Cta => {
+                if let Some(id) = angle_id.as_deref()
+                    && let Some(package) = self.dk.operator.package_mut(id)
+                {
+                    package.cta = text.trim().to_string();
+                    changed = true;
+                }
+            }
+            OperatorSlot::WinningTopic => match self.operator_week_ending() {
+                Some(ending) => {
+                    self.dk.operator.set_winning_topic(&ending, &text);
+                    changed = true;
+                }
+                None => {
+                    self.dk.note =
+                        "Refresh Today first so this call has a measured week beside it.".into();
+                }
+            },
+            OperatorSlot::Guess => {
+                self.dk.guess_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            }
+        }
+        if changed {
+            self.dk.operator_dirty = true;
+        }
+    }
+
     pub(crate) fn save_playbook_file(&mut self) {
         if !self.writable {
             self.dk.note = "The data folder is read-only. The playbook was not saved.".into();
             return;
         }
-        if let Err(error) =
-            termy_x::trends_desk::save_playbook(&self.data_root, &self.dk.playbook)
+        if let Err(error) = termy_x::trends_desk::save_playbook(&self.data_root, &self.dk.playbook)
         {
             self.dk.note = format!("Playbook save failed: {error}");
         }
@@ -214,6 +548,10 @@ impl TrendsDesk {
             if self.dk.map_dirty_since.is_none() {
                 self.dk.map_dirty_since = Some(std::time::Instant::now());
             }
+        }
+        if field == Field::OperatorLine {
+            self.dk.operator_dirty = true;
+            self.dk.operator_dirty_since = Some(std::time::Instant::now());
         }
     }
 
@@ -242,7 +580,11 @@ impl TrendsDesk {
         self.dk.pending_confirm = None;
         let (title, before, after) = POINT_SUGGESTIONS[index % POINT_SUGGESTIONS.len()];
         let niche = self.settings.focus.trim();
-        let niche = if niche.is_empty() { "your niche" } else { niche };
+        let niche = if niche.is_empty() {
+            "your niche"
+        } else {
+            niche
+        };
         self.dk.map.point_a = before.replace("{niche}", niche);
         self.dk.map.point_b = after.replace("{niche}", niche);
         self.save_map();
@@ -461,7 +803,8 @@ impl TrendsDesk {
             let _ = self.store.save_settings(&self.settings);
         }
         self.dk.input.clear();
-        self.dk.note = "Deck saved. The 'Open X Pro deck' button is on the Reply Feed header.".into();
+        self.dk.note =
+            "Deck saved. The 'Open X Pro deck' button is on the Reply Feed header.".into();
     }
 
     /// Open the saved deck in the signed-in desk browser. X Pro needs the
@@ -470,7 +813,8 @@ impl TrendsDesk {
         let url = self.settings.pro_deck_url.trim().to_string();
         if url.is_empty() {
             self.dk.note =
-                "No deck saved yet. Paste a pro.x.com/i/decks/… link in Settings → YOUR COLUMNS.".into();
+                "No deck saved yet. Paste a pro.x.com/i/decks/… link in Settings → YOUR COLUMNS."
+                    .into();
             return;
         }
         match webbrowser::open(&url) {
@@ -650,6 +994,9 @@ mod view;
 
 #[path = "xl_playbook_view.rs"]
 mod playbook_view;
+
+#[path = "xl_operator_view.rs"]
+mod operator_view;
 
 #[cfg(test)]
 mod tests {

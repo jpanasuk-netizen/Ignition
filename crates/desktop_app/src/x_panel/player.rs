@@ -828,10 +828,7 @@ pub fn vlc_candidates(
     out
 }
 
-pub fn select_vlc(
-    candidates: &[PathBuf],
-    exists: impl Fn(&Path) -> bool,
-) -> Option<&Path> {
+pub fn select_vlc(candidates: &[PathBuf], exists: impl Fn(&Path) -> bool) -> Option<&Path> {
     candidates
         .iter()
         .find(|path| exists(path))
@@ -1795,7 +1792,11 @@ mod vlc_embed {
             }
             let rude = wide(std::ffi::OsStr::new("NonRudeHWND"));
             unsafe {
-                SetPropW(host, rude.as_ptr(), std::ptr::dangling_mut::<core::ffi::c_void>());
+                SetPropW(
+                    host,
+                    rude.as_ptr(),
+                    std::ptr::dangling_mut::<core::ffi::c_void>(),
+                );
             }
             static GEN: AtomicU64 = AtomicU64::new(1);
             let generation = GEN.fetch_add(1, Ordering::Relaxed);
@@ -1980,16 +1981,12 @@ mod vlc_embed {
     }
 
     pub(super) fn engine_ready_for_replay() -> bool {
-        let busy = current()
-            .lock()
-            .map_or(true, |guard| guard.is_some());
-        let released = reaps()
-            .lock()
-            .is_ok_and(|guard| {
-                guard
-                    .iter()
-                    .all(|reap| reap.slot.released.load(Ordering::Acquire))
-            });
+        let busy = current().lock().map_or(true, |guard| guard.is_some());
+        let released = reaps().lock().is_ok_and(|guard| {
+            guard
+                .iter()
+                .all(|reap| reap.slot.released.load(Ordering::Acquire))
+        });
         super::replay_allowed(busy, released)
     }
 

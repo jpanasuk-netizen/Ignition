@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 
 use super::domain::SourcePost;
 use super::pack::{ReplyMark, SavedTake};
@@ -204,7 +204,8 @@ pub fn load_current(root: &Path) -> HashMap<String, SavedTake> {
     let Ok(conn) = open(root) else {
         return out;
     };
-    let Ok(mut stmt) = conn.prepare("SELECT card_id, text, provider, tone FROM current_take") else {
+    let Ok(mut stmt) = conn.prepare("SELECT card_id, text, provider, tone FROM current_take")
+    else {
         return out;
     };
     let Ok(rows) = stmt.query_map([], |row| {
@@ -240,9 +241,9 @@ pub fn confirmed_replied_refs(root: &Path) -> Vec<String> {
     let Ok(conn) = open(root) else {
         return out;
     };
-    let Ok(mut stmt) = conn.prepare(
-        "SELECT card_id, url, status, parent_id, parent_url, reply_id FROM replied",
-    ) else {
+    let Ok(mut stmt) =
+        conn.prepare("SELECT card_id, url, status, parent_id, parent_url, reply_id FROM replied")
+    else {
         return out;
     };
     let Ok(rows) = stmt.query_map([], |row| {
