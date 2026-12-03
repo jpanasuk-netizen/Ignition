@@ -840,6 +840,17 @@ pub struct DeskSettings {
     /// Last subject page, stored with the rest of the Ignition settings.
     #[serde(default)]
     pub subject_id: String,
+    /// The user's X Pro (TweetDeck) deck URL, opened in the signed-in desk
+    /// browser from the Reply Feed header. Optional — nothing depends on it.
+    #[serde(default)]
+    pub pro_deck_url: String,
+}
+
+/// True for an X Pro deck link (`pro.x.com/i/decks/<digits>` or any pro.x.com
+/// URL). Decks are opened in the desk browser, never parsed as posts.
+pub fn is_pro_deck_url(url: &str) -> bool {
+    let lower = url.trim().to_lowercase();
+    lower.starts_with("https://pro.x.com") || lower.starts_with("http://pro.x.com")
 }
 
 fn default_focus() -> String {
@@ -901,6 +912,7 @@ impl Default for DeskSettings {
             expanded_width: default_expanded_width(),
             frame_height: default_frame_height(),
             subject_id: String::new(),
+            pro_deck_url: String::new(),
         }
     }
 }

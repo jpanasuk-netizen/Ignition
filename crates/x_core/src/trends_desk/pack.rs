@@ -280,6 +280,38 @@ pub fn status_id(url: &str) -> Option<String> {
     if id.is_empty() { None } else { Some(id) }
 }
 
+/// A post URL on X's own domain. Pro (TweetDeck) links — `pro.x.com`,
+/// including `/photo/N` and query cruft like `?actAsUserId=` — carry the
+/// same `/status/<id>` path, and every OpenCLI call and reply target needs
+/// them rewritten to x.com before use.
+pub fn canonical_status_url(url: &str) -> Option<String> {
+    let id = status_id(url)?;
+    // Keep the author segment when the link has one ("<author>/status/<id>");
+    // pro photo links include it and x.com needs it to resolve.
+    let before_status = url
+        .split("/status/")
+        .next()
+        .unwrap_or("");
+    let author = before_status
+        .rsplit('/')
+        .find(|segment| !segment.is_empty())
+        .unwrap_or("");
+    let author = author.split(['?', '#']).next().unwrap_or(author);
+    let host = if url.contains("pro.x.com") {
+        format!("https://x.com/{author}")
+    } else {
+        url.split("/status/")
+            .next()
+            .unwrap_or("https://x.com")
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("https://x.com")
+            .trim_end_matches('/')
+            .to_string()
+    };
+    Some(format!("{host}/status/{id}"))
+}
+
 pub fn status_urls(body: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut rest = body;
@@ -304,6 +336,13 @@ pub fn status_urls(body: &str) -> Vec<String> {
 /// The numeric status id in a post URL, or empty. Used to key `published`.
 pub fn status_id_from_url(url: &str) -> Option<String> {
     status_id(url)
+}
+
+/// Any X or X Pro link the user pastes becomes an x.com status URL. Used
+/// everywhere a URL feeds OpenCLI, a reply target, or a browser open.
+pub fn normalize_status_link(url: &str) -> String {
+    let trimmed = url.trim();
+    canonical_status_url(trimmed).unwrap_or_else(|| trimmed.to_string())
 }
 
 /// Parent id and URL stay separate from the reply OpenCLI actually created.
@@ -991,6 +1030,48 @@ pub fn sends_on_key(key: &str, ctrl: bool, shift: bool) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Pro (TweetDeck) links carry the same /status/<id> path and must work
+    /// anywhere an x.com link does: replies, quote pulls, browser opens.
+    /// The exact pro URLs from the wild, including photo pages and the
+    /// actAsUserId query.
+    #[test]
+    fn pro_links_canonicalize_to_x_com() {
+        assert_eq!(
+            canonical_status_url(
+                "https://pro.x.com/stanleybystan/status/2128127321039339768/photo/1"
+            ),
+            Some("https://x.com/stanleybystan/status/2128127321039339768".to_string())
+        );
+        assert_eq!(
+            canonical_status_url(
+                "https://pro.x.com/stanleybystan/status/2128127321039339768/photo/2?actAsUserId="
+            ),
+            Some("https://x.com/stanleybystan/status/2128127321039339768".to_string())
+        );
+        assert_eq!(
+            canonical_status_url("https://pro.x.com/i/decks/1675605869931687940"),
+            None,
+            "a deck is not a post"
+        );
+        assert_eq!(
+            canonical_status_url("https://x.com/ada/status/42?utm=x"),
+            Some("https://x.com/ada/status/42".to_string()),
+            "x.com links keep their host, minus the query"
+        );
+        assert_eq!(
+            normalize_status_link(
+                "  https://pro.x.com/stanleybystan/status/2128127321039339768/photo/1  "
+            ),
+            "https://x.com/stanleybystan/status/2128127321039339768"
+        );
+        assert_eq!(
+            status_id_from_url(
+                "https://pro.x.com/stanleybystan/status/2128127321039339768/photo/2?actAsUserId="
+            ),
+            Some("2128127321039339768".to_string())
+        );
+    }
 
     struct OkPoster;
     impl super::super::cards::ReplyPoster for OkPoster {

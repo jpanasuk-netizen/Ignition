@@ -445,6 +445,40 @@ impl TrendsDesk {
         self.studio.published_url = None;
     }
 
+    /// Save the user's X Pro deck URL (from Settings), for one-click opening.
+    pub(crate) fn save_pro_deck(&mut self) {
+        let raw = self.dk.input.trim().to_string();
+        if raw.is_empty() {
+            self.dk.note = "Paste your deck link (pro.x.com/i/decks/…) into the box first.".into();
+            return;
+        }
+        if !termy_x::trends_desk::is_pro_deck_url(&raw) {
+            self.dk.note = "That is not an X Pro link — decks look like pro.x.com/i/decks/…".into();
+            return;
+        }
+        self.settings.pro_deck_url = raw;
+        if self.writable {
+            let _ = self.store.save_settings(&self.settings);
+        }
+        self.dk.input.clear();
+        self.dk.note = "Deck saved. The 'Open X Pro deck' button is on the Reply Feed header.".into();
+    }
+
+    /// Open the saved deck in the signed-in desk browser. X Pro needs the
+    /// Premium plan and this Chrome profile's sign-in, which the desk has.
+    pub(crate) fn open_pro_deck(&mut self) {
+        let url = self.settings.pro_deck_url.trim().to_string();
+        if url.is_empty() {
+            self.dk.note =
+                "No deck saved yet. Paste a pro.x.com/i/decks/… link in Settings → YOUR COLUMNS.".into();
+            return;
+        }
+        match webbrowser::open(&url) {
+            Ok(()) => self.dk.note = "Deck opening in your browser.".into(),
+            Err(error) => self.dk.note = format!("Could not open the deck: {error}"),
+        }
+    }
+
     pub(crate) fn open_swipe_url(&mut self, url: &str) {
         let trimmed = url.trim();
         if !is_valid_http_url(trimmed) {

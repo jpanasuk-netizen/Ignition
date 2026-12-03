@@ -744,9 +744,10 @@ pub(crate) fn studio_generate(&mut self, mode: StudioGenMode, cx: &mut Context<S
     }
 
     /// Pull the first replies under the quoted link into Notes, as rewrite
-    /// material. Paste a link into Quote URL, press this, get the replies.
+    /// material. Paste a link (x.com or pro.x.com) into Quote URL, press
+    /// this, get the replies.
     pub(crate) fn studio_pull_replies(&mut self, cx: &mut Context<Self>) {
-        let url = self.studio.quote_url.trim().to_string();
+        let url = termy_x::trends_desk::normalize_status_link(&self.studio.quote_url);
         let Some(status_id) = termy_x::trends_desk::status_id_from_url(&url) else {
             self.studio.status =
                 "Paste an x.com post link into Quote URL first, then pull replies.".into();
