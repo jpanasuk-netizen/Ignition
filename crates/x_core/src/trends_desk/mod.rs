@@ -22,6 +22,7 @@ mod linked;
 mod log;
 mod media;
 pub mod ignition;
+pub mod mcp;
 pub mod mc_schema;
 mod pack;
 mod parse;

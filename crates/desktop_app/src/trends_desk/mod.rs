@@ -43,6 +43,8 @@ pub(crate) enum Field {
     CustomBase,
     CustomModel,
     CustomKeyEnv,
+    McpUrl,
+    McpTokenEnv,
     MapPointA,
     MapPointB,
     MapInput,
@@ -155,6 +157,11 @@ pub struct TrendsDesk {
     /// The last keystroke in any editor, so the caret stays solid while
     /// typing instead of blinking off between characters.
     pub(crate) last_editor_edit: Option<std::time::Instant>,
+    /// MCP connection status and the server's tool names, from the last
+    /// "Connect" press.
+    pub(crate) mcp_status: String,
+    pub(crate) mcp_tools: Vec<String>,
+    pub(crate) mcp_connecting: bool,
     pub(crate) provider_menu: bool,
     pub(crate) extra_models: Vec<(String, String)>,
     pub(crate) verify_line: String,
@@ -352,6 +359,9 @@ impl TrendsDesk {
             reply_layout: termy_x::draft_edit::ReplyLayout::default(),
             caret_blink_on: true,
             last_editor_edit: None,
+            mcp_status: String::new(),
+            mcp_tools: Vec::new(),
+            mcp_connecting: false,
             provider_menu: false,
             extra_models: Vec::new(),
             verify_line: String::new(),
@@ -1388,7 +1398,11 @@ impl TrendsDesk {
             cx.notify();
             return;
         }
-        if key == "enter" && matches!(self.field, Some(Field::Focus | Field::ReplyAs)) {
+        if key == "enter"
+            && matches!(
+                self.field,
+                Some(Field::Focus | Field::ReplyAs | Field::McpUrl | Field::McpTokenEnv)
+            ) {
             self.save_settings(cx);
             self.field = None;
             return;

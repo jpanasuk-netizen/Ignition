@@ -844,6 +844,12 @@ pub struct DeskSettings {
     /// browser from the Reply Feed header. Optional — nothing depends on it.
     #[serde(default)]
     pub pro_deck_url: String,
+    /// MCP server URL for tool access. Manicule by default; empty disables.
+    #[serde(default = "default_mcp_url")]
+    pub mcp_url: String,
+    /// Env var holding the MCP bearer token. A token never lives on disk.
+    #[serde(default = "default_mcp_token_env")]
+    pub mcp_token_env: String,
 }
 
 /// True for an X Pro deck link (`pro.x.com/i/decks/<digits>` or any pro.x.com
@@ -913,8 +919,18 @@ impl Default for DeskSettings {
             frame_height: default_frame_height(),
             subject_id: String::new(),
             pro_deck_url: String::new(),
+            mcp_url: default_mcp_url(),
+            mcp_token_env: default_mcp_token_env(),
         }
     }
+}
+
+fn default_mcp_url() -> String {
+    "https://api.manicule.com/mcp".into()
+}
+
+fn default_mcp_token_env() -> String {
+    "MANICULE_TOKEN".into()
 }
 
 pub fn parse_hhmm(value: &str) -> Option<(u32, u32)> {
