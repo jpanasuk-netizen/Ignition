@@ -103,6 +103,21 @@ pub fn sparkline(series: &[DayResult], full: f32) -> Vec<SparkBar> {
         .collect()
 }
 
+/// The playbook block under the sparkline: findings or the honest threshold.
+pub fn playbook_block_lines(
+    entries: &[termy_x::trends_desk::PlaybookEntry],
+    sample: usize,
+) -> Vec<String> {
+    if entries.is_empty() {
+        return vec![termy_x::trends_desk::voice::playbook::playbook_empty_line(
+            sample,
+        )];
+    }
+    let mut out = vec!["Your playbook".to_string()];
+    out.extend(termy_x::trends_desk::playbook_lines(entries));
+    out
+}
+
 /// Every line of panel *data*, for tests and for copying the brief.
 ///
 /// This deliberately contains data only — no section headings. The panel used
@@ -469,6 +484,21 @@ impl TrendsDesk {
                         ),
                     )
                     .child(hint("Last 14 days of views · today in gold"))
+                    .children(
+                        playbook_block_lines(
+                            &self.voice_cache.playbook,
+                            self.voice_cache.profile.sample_size,
+                        )
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, line)| {
+                            if index == 0 {
+                                heading(&line.to_uppercase())
+                            } else {
+                                hint(&line)
+                            }
+                        }),
+                    )
                     .child(
                         div()
                             .flex()
@@ -497,6 +527,26 @@ impl TrendsDesk {
 mod tests {
     use super::*;
     use termy_x::trends_desk::ignition::*;
+
+    #[test]
+    fn playbook_block_names_the_threshold_when_empty() {
+        let lines = playbook_block_lines(&[], 3);
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("3 of 8"), "got {lines:?}");
+    }
+
+    #[test]
+    fn playbook_block_lists_findings_when_present() {
+        let entry = termy_x::trends_desk::PlaybookEntry {
+            finding: "long posts".into(),
+            lift: 1.84,
+            n: 16,
+            source: "length".into(),
+        };
+        let lines = playbook_block_lines(&[entry], 20);
+        assert_eq!(lines[0], "Your playbook");
+        assert!(lines[1].contains("1.8x"));
+    }
 
     #[test]
     fn brief_lines_render_every_panel_and_its_empty_state() {

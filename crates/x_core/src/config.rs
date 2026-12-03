@@ -70,12 +70,16 @@ pub struct XConfig {
     pub supabase_url: String,
     /// Email used for optional Supabase Auth. Not a secret. The password is never stored.
     pub supabase_email: String,
+    /// Steer drafts with the profile learned from your own posts. Inert until
+    /// the archive reaches the sample floor, so it cannot change a new install.
+    pub voice_enabled: bool,
 }
 
 impl Default for XConfig {
     fn default() -> Self {
         Self {
             background_art: true,
+            voice_enabled: true,
             background_opacity: DEFAULT_BACKGROUND_OPACITY,
             default_limit: 10,
             // Auto: detect Premium from the OpenCLI session. Jeremy's install

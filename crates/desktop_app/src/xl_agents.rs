@@ -544,7 +544,10 @@ impl TrendsDesk {
             cx.notify();
             return;
         };
-        let prompt = reply_prompt(&post.author, &post.text, &pop.tone);
+        let prompt = termy_x::trends_desk::with_voice(
+            reply_prompt(&post.author, &post.text, &pop.tone),
+            &self.voice_cache.profile,
+        );
         let configured = self.config.agent_command(agent).map(str::to_string);
         let exe_text = local_hermes_exe().unwrap_or_default();
         let saved_key = self.hermes_key_text.clone();

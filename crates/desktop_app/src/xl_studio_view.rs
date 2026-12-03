@@ -563,6 +563,21 @@ impl super::super::TrendsDesk {
                     .child(format!("• {tip}")),
             );
         }
+        if let Some(chip) =
+            super::super::xl_voice_chip::live_chip(&s.editor.text, &self.voice_cache.profile)
+        {
+            let weak = super::super::xl_voice_chip::live_chip_is_weak(
+                &s.editor.text,
+                &self.voice_cache.profile,
+            );
+            coach = coach.child(
+                div()
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(if weak { AC_GOLD } else { AC_CYAN }))
+                    .child(chip),
+            );
+        }
 
         let publish_label = if s.publishing {
             "Publishing…"

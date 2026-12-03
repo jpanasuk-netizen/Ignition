@@ -938,6 +938,10 @@ pub fn draft_take(
     post: &SourcePost,
     http: &dyn Http,
 ) -> Result<TakeDraft, String> {
+    // Steer the reply with the author's own voice when the desk has one.
+    // Bound for this call only; a no-op until the archive is usable.
+    let voice = super::voice::load_or_build(&config.config_dir);
+    let _voice = super::voice::bind_voice(&voice);
     match provider {
         TakeProvider::Free => Ok(free_take(config, http, post)),
         TakeProvider::Treg => treg_take(config, http, post),

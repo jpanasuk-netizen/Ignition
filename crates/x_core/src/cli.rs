@@ -648,6 +648,26 @@ enum TrendsDeskAction {
         #[arg(long)]
         text: String,
     },
+    /// Read-only voice profile, style score and playbook. Does not post.
+    Voice {
+        #[command(subcommand)]
+        action: DeskVoice,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum DeskVoice {
+    /// Print the learned profile as JSON.
+    Show,
+    /// Score a draft against the learned profile.
+    Score {
+        /// The draft text to rate.
+        text: String,
+    },
+    /// Print what beat your median, as JSON.
+    Playbook,
+    /// Rebuild voice.json from desk.db and print the sample size.
+    Refresh,
 }
 
 #[derive(Subcommand, Debug)]
@@ -678,6 +698,26 @@ fn trends_desk_cmd(
         }
     };
     match action {
+        TrendsDeskAction::Voice { action } => {
+            let body = match action {
+                DeskVoice::Show => crate::trends_desk::voice_json(&data_root),
+                DeskVoice::Score { text } => {
+                    crate::trends_desk::voice_score_json(&data_root, &text)
+                }
+                DeskVoice::Playbook => crate::trends_desk::voice_playbook_json(&data_root),
+                DeskVoice::Refresh => crate::trends_desk::voice_refresh_json(&data_root),
+            };
+            if json {
+                println!("{body}");
+            } else {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&body).unwrap_or_default()
+                );
+                println!("posted: false");
+            }
+            0
+        }
         TrendsDeskAction::Status => {
             let settings = store.load_settings();
             let topics = store.load_topics();

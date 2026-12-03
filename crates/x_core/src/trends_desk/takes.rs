@@ -714,7 +714,7 @@ fn openai_take(
     http: &dyn crate::io::Http,
     tone: &str,
 ) -> super::TakeDraft {
-    let prompt = super::agents::reply_prompt(&post.author, &post.text, tone);
+    let prompt = super::agents::reply_prompt_voiced(&post.author, &post.text, tone);
     match super::agents::vyce_complete(auth, http, &prompt) {
         Ok(text) => labeled_take(source, label, &text, &[]),
         Err(error) => failed_take(

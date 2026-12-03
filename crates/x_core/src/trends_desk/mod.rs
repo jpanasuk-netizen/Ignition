@@ -42,6 +42,7 @@ mod takes;
 pub mod viral_formats;
 mod viral_hooks;
 mod viral_operator;
+pub mod voice;
 
 pub use agents::{
     AgentPane, DraftRoute, HERMES_BASE, HERMES_HEALTH_PATH, HERMES_MODEL, HERMES_VYCE_LABEL,
@@ -89,7 +90,7 @@ pub use carousel::{
 pub use dankoe::*;
 pub use desk_cmd::{
     find_cached_post, list_drafts, queue_reply, save_draft, search_subject, takes_for_tweet,
-    topic_by_subject,
+    topic_by_subject, voice_json, voice_playbook_json, voice_refresh_json, voice_score_json,
 };
 pub use domain::{
     ChangeTag, ColumnView, DeskSettings, GPU_NOTE, IMAGE_QUOTE_NOTE, Nav, OutcomeKind, Phase,
@@ -218,6 +219,11 @@ pub use viral_operator::{
     is_sunday, load_operator, measured_headline, measured_summary, next_action, operator_columns,
     operator_file, parse_count, presentation_read, read_outlier, review_from_days, save_operator,
     step_ready, studio_seed, week_ending_sunday,
+};
+pub use voice::{
+    MIN_SAMPLE, OpenerClass, OpenerShape, PlaybookEntry, PublishedPost, StyleScore, TraitLift,
+    VoiceProfile, build_profile, classify_opener, lift_for, load_or_build, playbook,
+    playbook_lines, published_posts, rebuild_and_save, score, with_voice, word_tokens,
 };
 
 const SYNTHETIC_OPENCLI: &str = include_str!("synthetic_opencli.json");

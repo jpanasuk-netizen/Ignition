@@ -185,6 +185,8 @@ pub struct TrendsDesk {
     /// The Ignition brief, computed off the UI thread and cached here.
     pub(crate) ignition: Option<termy_x::trends_desk::ignition::IgnitionBrief>,
     pub(crate) ignition_busy: bool,
+    /// The author's own voice and playbook, built off the UI thread.
+    pub(crate) voice_cache: xl_voice_cache::VoiceCache,
     pub(crate) hook_menu: bool,
     pub(crate) stream_take: String,
     pub(crate) more_take: bool,
@@ -384,6 +386,7 @@ impl TrendsDesk {
             hook_picks_for: String::new(),
             ignition: None,
             ignition_busy: false,
+            voice_cache: xl_voice_cache::VoiceCache::default(),
             hook_menu: false,
             stream_take: String::new(),
             more_take: false,
@@ -438,11 +441,14 @@ impl TrendsDesk {
                 .spawn(async move {
                     let now = termy_x::time::unix_now();
                     termy_x::trends_desk::ignition::capture(&root, now);
-                    termy_x::trends_desk::ignition::brief(&root, now)
+                    let brief = termy_x::trends_desk::ignition::brief(&root, now);
+                    let voice_cache = xl_voice_cache::load(&root);
+                    (brief, voice_cache)
                 })
                 .await;
             let _ = this.update(cx, |desk, cx| {
-                desk.ignition = Some(brief);
+                desk.ignition = Some(brief.0);
+                desk.voice_cache = brief.1;
                 desk.ignition_busy = false;
                 cx.notify();
             });
@@ -1448,4 +1454,10 @@ pub(crate) mod xl_loop;
 mod xl_media;
 #[path = "../xl_post_studio.rs"]
 mod xl_post_studio;
+#[path = "../xl_studio_text.rs"]
+mod xl_studio_text;
+#[path = "../xl_voice_cache.rs"]
+mod xl_voice_cache;
+#[path = "../xl_voice_chip.rs"]
+mod xl_voice_chip;
 pub(crate) use chrome::{HintView, button, page_button};
