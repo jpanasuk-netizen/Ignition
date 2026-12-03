@@ -260,6 +260,19 @@ impl TrendsDesk {
                         }),
                     ))
                     .child(button(
+                        "desk-open-pro-deck",
+                        if self.settings.pro_deck_url.trim().is_empty() {
+                            "Save a deck in Settings"
+                        } else {
+                            "Open X Pro deck"
+                        },
+                        !self.settings.pro_deck_url.trim().is_empty(),
+                        cx.listener(|this, _, _, cx| {
+                            this.open_pro_deck();
+                            cx.notify();
+                        }),
+                    ))
+                    .child(button(
                         "desk-cancel",
                         "Cancel",
                         false,
@@ -986,6 +999,34 @@ impl TrendsDesk {
             )
             .child(section_hint(
                 "A column is a saved search. Add one per topic you want to reply in.",
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(button(
+                        "desk-save-pro-deck",
+                        "Save this deck",
+                        false,
+                        cx.listener(|this, _, _, cx| {
+                            this.save_pro_deck();
+                            cx.notify();
+                        }),
+                    ))
+                    .child(button(
+                        "desk-open-pro-deck",
+                        "Open X Pro deck",
+                        !self.settings.pro_deck_url.trim().is_empty(),
+                        cx.listener(|this, _, _, cx| {
+                            this.open_pro_deck();
+                            cx.notify();
+                        }),
+                    )),
+            )
+            .child(section_hint(
+                "Use X Pro (TweetDeck)? Paste its link here — it looks like pro.x.com/i/decks/… — and 'Open X Pro deck' lives on the Reply Feed header. X Pro opens in your browser with the same sign-in.",
             ))
             // ── connection ────────────────────────────────────────────────
             .child(section_title("CONNECTION"))
