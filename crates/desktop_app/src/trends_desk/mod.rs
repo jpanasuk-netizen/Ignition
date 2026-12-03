@@ -52,6 +52,7 @@ pub(crate) enum Field {
     StudioSubtopic,
     StudioIdea,
     StudioNotes,
+    StudioQuote,
     StudioBody,
     /// One chip on the Equation tab. The keystrokes stay in memory until typing pauses.
     OperatorLine,
