@@ -57,10 +57,12 @@ under the service name `termy-x`:
 | X OAuth 2.0 tokens | `x auth` exchanges a code, official API only |
 | Supabase anon key | you configure account sync |
 | Supabase session token | you sign in to account sync |
+| Grok (xAI) API key | you save one to draft takes |
+| Treg token | you save one to draft takes |
 
-If the keychain is unavailable, the same value is written to `x-tokens.json` or
-`supabase-secrets.json` in the config directory, created `0600` on macOS and
-Linux. Windows has no POSIX mode bits, so there the file relies on the
+If the keychain is unavailable, the same value is written to `x-tokens.json`,
+`supabase-secrets.json`, or `reply-guy-secrets.json` in the config directory,
+created `0600` on macOS and Linux. Windows has no POSIX mode bits, so there the file relies on the
 permissions of your `%APPDATA%` profile.
 
 **The Supabase password is used once and not kept.** It is sent to
@@ -100,10 +102,9 @@ unsetting `TWITTER_AUTH_TOKEN` and `TWITTER_CT0`, ends the read path.
 ## What it never does
 
 - **Never posts on its own.** Every write path stops at a confirmation. The CLI
-  prints every part and its weighted count, then waits for you to type `yes`;
-  `--confirm yes` is the one non-interactive way to approve a single write, and
-  that run does not retry.
-  The panel opens a dialog with the exact text of each part. `--dry-run` prints
+  prints every part and its weighted count, then waits for you to type `yes`, or
+  takes `--confirm yes` as a non-interactive approval for one write. That run
+  does not retry. The panel opens a dialog with the exact text of each part. `--dry-run` prints
   the same plan and sends nothing. The mock and preview providers cannot post at
   all. A write that cannot be confirmed is reported as unconfirmed, never as
   done, and is not retried.
@@ -116,10 +117,10 @@ unsetting `TWITTER_AUTH_TOKEN` and `TWITTER_CT0`, ends the read path.
 - **Never runs a scheduler.** `desk.db` has a `scheduled_posts` table, but
   nothing in the UI or the CLI drains it. Nothing posts while you are away.
 - **No telemetry, analytics, or crash reporting** in the X layer.
-- **Never calls the paid xAI search API.** That path and its key file were
-  removed from the Trends Desk and are not read here. Takes go through a local
-  `grok` or Hermes CLI with web search disabled; the post text still reaches
-  that CLI, as the next table says.
+- **No paid xAI search path is built in.** It and its key file were removed from
+  the Trends Desk and are not read here. Takes are separate: a Grok or Treg key
+  you save is used for draft text only, and the next table says where that text
+  goes.
 
 ## What leaves the machine
 
@@ -128,9 +129,11 @@ unsetting `TWITTER_AUTH_TOKEN` and `TWITTER_CT0`, ends the read path.
 | timeline, search, thread, lookup, trends, publishing | x.com, through your own browser session or cookie |
 | research | Reddit and YouTube search, a web reader, RSS, `yt-dlp` |
 | AI drafts | the endpoint you configured; the default is a local Ollama at `http://127.0.0.1:11434/v1` |
-| takes and Ask here | the takes provider you configured, a local `grok` or Hermes CLI by default, including the source post text in the prompt |
+| takes and Ask here | a local `grok` or Hermes CLI by default, `treg.to` with a saved Treg key, otherwise your AI endpoint |
 | account sync, only while signed in | the Supabase project named in `x.toml` |
 | update check | GitHub releases |
+
+Takes and Ask here send the source post text along with the prompt.
 
 A release build can compile in a default Supabase project URL and publishable
 key. The placeholder `REPLACE_WITH_TERMY_X_SUPABASE_DEFAULT_ANON_KEY` in the
@@ -145,9 +148,8 @@ This is a local-first app, so the boundary is your user account, not a server.
   mistake, not from malware on your machine.
 - A file named `x.exe` is not this app, and this policy cannot vouch for one.
   The packaged CLI is `termy-xcli`.
-- A cookie in your environment is visible to your other processes and to
-  anything that can read your shell environment. Prefer the browser-session path
-  if that matters to you.
+- A cookie in your environment is visible to anything that can read your shell
+  environment. The browser-session path avoids that.
 - Plugins are trusted code. They run through Bun with your account's file,
   network, and process access; the manifest checks are not a sandbox. Install
   plugins whose source you trust.
