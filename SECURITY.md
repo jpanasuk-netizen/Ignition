@@ -62,8 +62,8 @@ under the service name `termy-x`:
 
 If the keychain is unavailable, the same value is written to `x-tokens.json`,
 `supabase-secrets.json`, or `reply-guy-secrets.json` in the config directory,
-created `0600` on macOS and Linux. Windows has no POSIX mode bits, so there the file relies on the
-permissions of your `%APPDATA%` profile.
+created `0600` on macOS and Linux. Windows has no POSIX mode bits, so there the
+file relies on the permissions of your `%APPDATA%` profile.
 
 **The Supabase password is used once and not kept.** It is sent to
 `{url}/auth/v1/token` with `grant_type=password`, then discarded. It is not
@@ -104,10 +104,10 @@ unsetting `TWITTER_AUTH_TOKEN` and `TWITTER_CT0`, ends the read path.
 - **Never posts on its own.** Every write path stops at a confirmation. The CLI
   prints every part and its weighted count, then waits for you to type `yes`, or
   takes `--confirm yes` as a non-interactive approval for one write. That run
-  does not retry. The panel opens a dialog with the exact text of each part. `--dry-run` prints
-  the same plan and sends nothing. The mock and preview providers cannot post at
-  all. A write that cannot be confirmed is reported as unconfirmed, never as
-  done, and is not retried.
+  does not retry. The panel opens a dialog with the exact text of each part.
+  `--dry-run` prints the same plan and sends nothing. The mock and preview
+  providers cannot post at all. A write that cannot be confirmed is reported
+  as unconfirmed, never as done, and is not retried.
 - **Never uses the official X API by default.** `official_api.enabled = false`
   is the default, and a test asserts it. With it off there is no X API call, no
   X API key, and no per-call billing. Turning it on takes a manual edit plus
