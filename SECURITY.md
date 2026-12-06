@@ -50,7 +50,8 @@ Secrets go to the operating-system credential store. Everything else stays in
 plain local files.
 
 **Secrets** use the OS keychain (Credential Manager, Keychain, Secret Service)
-under the service name `termy-x`:
+under the service name `termy-x`. Plugin secrets belong to the terminal and use
+a different service. Under `termy-x`:
 
 | Secret | Written when |
 | --- | --- |
