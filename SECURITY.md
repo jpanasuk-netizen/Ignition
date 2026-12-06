@@ -1,8 +1,9 @@
 # Security policy
 
 Ignition is a local-first desktop app for X. This policy covers the X layer this
-repository adds: `crates/x_core`, `crates/x_cli`, the desktop X panel, Ignition,
-and Termy XL.
+repository adds: `crates/x_core`, `crates/x_cli`, the desktop X panel, the
+Ignition surface in the Termy XL desk, and the `ignition` binary that opens that
+desk on its own. `termy-xcli` is the headless CLI over the same files.
 
 The terminal engine underneath them is upstream Termy (MIT, © the Termy
 authors). Bugs in tabs, panes, the PTY, the renderer, plugins, or the installer
@@ -24,7 +25,8 @@ publishing.
 
 ## What it reads
 
-Reads never use an X API key. In order:
+With the official API off, which is the default, reads never use an X API key.
+In order:
 
 | Path | What it uses | What it needs from you |
 | --- | --- | --- |
@@ -41,9 +43,6 @@ not post.
 A cookie you export is a live credential for your account. Keep it in the
 environment of the shell that runs the CLI. There is no setting that reads it
 from `x.toml`.
-
-The packaged CLI is `termy-xcli` (`termy-xcli.exe` on Windows). There is no
-`x.exe`; a file with that name is not this app.
 
 ## What it stores
 
@@ -87,15 +86,23 @@ own reports and drafts in `%APPDATA%\Termy XL` (or `TERMY_XL_DATA_DIR`).
 that machine: `supabase_url` in `x.toml`, an anon key in the secret store, and a
 signed-in session. Until then the app runs from the local database and the
 status line reads `off`. Sync copies likes, follows, reposts, and receipts to
-your other signed-in PCs. It never posts, likes, or follows on X. The SQL in
-`supabase/migrations/` turns on row level security for both tables, so a
-signed-in user can read and write only their own rows. That key is publishable
-by design; row level security, not secrecy, is what scopes a row to its owner.
+your other signed-in PCs. It never posts, likes, or follows on X. The anon key
+is publishable by design: row level security, not secrecy, is what scopes a row
+to its owner. The SQL in `supabase/migrations/` turns it on for both tables, so
+a signed-in user can read and write only their own rows.
+
+**To revoke.** Sign out of account sync to forget the session on this PC.
+Delete the `termy-x` item in your OS credential manager to remove the stored
+tokens and anon key. Delete `%APPDATA%\termy` (or `~/.config/termy`) to remove
+the local databases, drafts, and settings. Signing out of X in the browser, or
+unsetting `TWITTER_AUTH_TOKEN` and `TWITTER_CT0`, ends the read path.
 
 ## What it never does
 
 - **Never posts on its own.** Every write path stops at a confirmation. The CLI
-  prints every part and its weighted count, then waits for you to type `yes`.
+  prints every part and its weighted count, then waits for you to type `yes`;
+  `--confirm yes` is the one non-interactive way to approve a single write, and
+  that run does not retry.
   The panel opens a dialog with the exact text of each part. `--dry-run` prints
   the same plan and sends nothing. The mock and preview providers cannot post at
   all. A write that cannot be confirmed is reported as unconfirmed, never as
@@ -109,8 +116,10 @@ by design; row level security, not secrecy, is what scopes a row to its owner.
 - **Never runs a scheduler.** `desk.db` has a `scheduled_posts` table, but
   nothing in the UI or the CLI drains it. Nothing posts while you are away.
 - **No telemetry, analytics, or crash reporting** in the X layer.
-- **Never calls the paid xAI search path.** That path and its key file were
-  removed from the Trends Desk and are not read here.
+- **Never calls the paid xAI search API.** That path and its key file were
+  removed from the Trends Desk and are not read here. Takes go through a local
+  `grok` or Hermes CLI with web search disabled; the post text still reaches
+  that CLI, as the next table says.
 
 ## What leaves the machine
 
@@ -119,6 +128,7 @@ by design; row level security, not secrecy, is what scopes a row to its owner.
 | timeline, search, thread, lookup, trends, publishing | x.com, through your own browser session or cookie |
 | research | Reddit and YouTube search, a web reader, RSS, `yt-dlp` |
 | AI drafts | the endpoint you configured; the default is a local Ollama at `http://127.0.0.1:11434/v1` |
+| takes and Ask here | the takes provider you configured, a local `grok` or Hermes CLI by default, including the source post text in the prompt |
 | account sync, only while signed in | the Supabase project named in `x.toml` |
 | update check | GitHub releases |
 
@@ -130,9 +140,11 @@ source is not a key, and without a real one sync stays off.
 
 This is a local-first app, so the boundary is your user account, not a server.
 
-- Anything running as you can read `%APPDATA%\termy`, read the keychain item,
-  and drive the same Chrome profile. The confirmation dialog protects you from
-  the app posting by mistake, not from malware on your machine.
+- Anything running as you can read the same files and drive the same browser
+  profile. The confirmation dialog protects you from the app posting by
+  mistake, not from malware on your machine.
+- A file named `x.exe` is not this app, and this policy cannot vouch for one.
+  The packaged CLI is `termy-xcli`.
 - A cookie in your environment is visible to your other processes and to
   anything that can read your shell environment. Prefer the browser-session path
   if that matters to you.
@@ -145,7 +157,7 @@ This is a local-first app, so the boundary is your user account, not a server.
 ## Not in scope
 
 - The terminal engine, PTY, renderer, plugins, and installer from upstream
-  Termy. Report those upstream.
+  [Termy](https://github.com/lassejlv/termy). Report those upstream.
 - OpenCLI, twitter-cli, Chrome, Ollama, Supabase, and X itself.
 - Anything you built with your own keys, or a fork you edited.
 
