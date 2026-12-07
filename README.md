@@ -32,15 +32,14 @@ Anyone can clone it, download the source archive, and fork it.
 git clone https://github.com/jpanasuk-netizen/termy-x.git
 `
 
-The validated app tree landed on main is 7154b8a56cecedb2b12b1e24bfd7bc8292948c98
-(ci/action-acks-371f0d80), including the release-workflow fix from
-371f0d80db04b7f97ee3344452cb8ce4f6c8cc65. Tag 1.0.0-rc.11 marks this release.
-Tag 1.0.0-rc.10 remains e21ecf156b2158b696f56cf4392e1b8417d7bcc0 and is not moved.
+Main is at 713c7654 (2026-12-03). The latest tag is v1.0.0-rc.13
+(68f968534c72cdd8299ad1953ca6a8b6d81718ca, cut 2026-11-09); main has moved 123
+commits past it and no newer tag has been cut. The earlier tag v1.0.0-rc.10 stays
+e21ecf156b2158b696f56cf4392e1b8417d7bcc0 and is not moved.
 Source archives:
 
 - https://github.com/jpanasuk-netizen/termy-x/archive/refs/heads/main.tar.gz
-- https://github.com/jpanasuk-netizen/termy-x/archive/refs/heads/ci/action-acks-371f0d80.tar.gz
-- https://github.com/jpanasuk-netizen/termy-x/archive/refs/tags/v1.0.0-rc.11.tar.gz
+- https://github.com/jpanasuk-netizen/termy-x/archive/refs/tags/v1.0.0-rc.13.tar.gz
 - https://github.com/jpanasuk-netizen/termy-x/archive/refs/tags/v1.0.0-rc.10.tar.gz
 
 The source license is the MIT license in [LICENSE](./LICENSE), copyright 2026 Lasse Vestergaard.
