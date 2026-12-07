@@ -32,10 +32,10 @@ Anyone can clone it, download the source archive, and fork it.
 git clone https://github.com/jpanasuk-netizen/termy-x.git
 `
 
-Main is at 713c7654 (2026-12-03). The latest tag is v1.0.0-rc.13
-(68f968534c72cdd8299ad1953ca6a8b6d81718ca, cut 2026-11-09); main has moved 123
-commits past it and no newer tag has been cut. The earlier tag v1.0.0-rc.10 stays
-e21ecf156b2158b696f56cf4392e1b8417d7bcc0 and is not moved.
+Main is the current `main` branch, and it has moved on since the last tag; no
+newer tag has been cut. The latest tag is v1.0.0-rc.13
+(68f968534c72cdd8299ad1953ca6a8b6d81718ca, cut 2026-11-09). The earlier tag
+v1.0.0-rc.10 stays e21ecf156b2158b696f56cf4392e1b8417d7bcc0 and is not moved.
 Source archives:
 
 - https://github.com/jpanasuk-netizen/termy-x/archive/refs/heads/main.tar.gz
