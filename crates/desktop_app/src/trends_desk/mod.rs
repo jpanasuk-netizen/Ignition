@@ -595,7 +595,9 @@ impl TrendsDesk {
             } else {
                 "OpenCLI"
             };
-            let sort_label = if column.topic.sort == "popular" {
+            let sort_label = if column.topic.sort == termy_x::trends_desk::HIDDEN20_SORT {
+                "Hidden 20m"
+            } else if column.topic.sort == "popular" {
                 "Top"
             } else {
                 "Newest"
