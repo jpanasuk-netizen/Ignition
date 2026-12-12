@@ -962,6 +962,52 @@ pub fn find_vlc() -> Option<PathBuf> {
     select_vlc(&candidates, Path::exists).map(Path::to_path_buf)
 }
 
+/// VLC 4 renamed `libvlc_media_player_stop` (and changed other calls), and
+/// Play binds the VLC 3 names, so a VLC 4 engine would fail at Play.
+pub const VLC_NOT_V3: &str = "This VLC is not VLC 3. Video plays with VLC 3's 64-bit engine (3.0.x): install VLC 3.0.x 64-bit from videolan.org, or stage the vlc folder beside Termy. No window was opened.";
+
+/// The checks Play runs on an engine folder, without loading anything:
+/// 64-bit libvlc and libvlccore, 64-bit plugins, and the VLC 3 API.
+pub fn check_engine_dir(root: &Path) -> Result<(), String> {
+    if let EnginePlan::Refuse(text) = bundle_engine_plan(root) {
+        return Err(text.to_string());
+    }
+    if !exports_libvlc3(&root.join("libvlc.dll")) {
+        return Err(VLC_NOT_V3.to_string());
+    }
+    Ok(())
+}
+
+/// What Play would load right now: the folder beside the app, else the
+/// installed Windows VLC. Reads files, so keep it off the render path.
+pub fn video_engine_check() -> Result<PathBuf, String> {
+    let root = find_vlc_root().map_err(str::to_string)?;
+    check_engine_dir(&root)?;
+    Ok(root)
+}
+
+/// One line for a settings check, worded for the app showing it.
+pub fn video_engine_line(check: &Result<PathBuf, String>, app: &str) -> String {
+    match check {
+        Ok(root) => format!(
+            "Video ready ✓ VLC 3 engine, 64-bit, at {}. Videos play inside {app}; photos open in {app}.",
+            root.display()
+        ),
+        Err(error) => format!("Video not ready: {}", notice_for_app(error, app)),
+    }
+}
+
+/// Player notices name Termy; another app showing them names itself.
+pub fn notice_for_app(text: &str, app: &str) -> String {
+    text.replace("Termy", app)
+}
+
+/// VLC 3's libvlc.dll exports `libvlc_media_player_stop`; VLC 4's does not.
+fn exports_libvlc3(dll: &Path) -> bool {
+    const NAME: &[u8] = b"libvlc_media_player_stop\0";
+    std::fs::read(dll).is_ok_and(|bytes| bytes.windows(NAME.len()).any(|chunk| chunk == NAME))
+}
+
 #[cfg(any(windows, target_os = "linux"))]
 fn spawn_vlc(bin: &Path, url: &str) -> Result<Child, String> {
     let args = vlc_playback_args(url).map_err(str::to_string)?;
@@ -3394,16 +3440,16 @@ mod tests {
         LIBVLC_EVENT_END, LIBVLC_EVENT_ERROR, LIBVLC_START_ORDER, MediaDispatch, NO_PLAYABLE_MEDIA,
         PlayGen, START_ON_WINDOW_THREAD, SWP_NOMOVE, SWP_NOSIZE, TRACE_LINE_CAP, TRACE_OTHER_CAP,
         VLC_BUNDLE_INCOMPLETE, VLC_CANONICAL_WINDOWS, VLC_ENGINE_MISSING, VLC_NOT_FOUND,
-        VLC_PLUGINS_MISSING, VLC_WRONG_ARCH, WS_CHILD, admit_trace_line, app_bundle_decision,
-        app_local_vlc_dir, apply_engine_callback, begin_playback, callback_is_current,
-        choose_variant_url, clamp_window_change, client_pixels, close_button_rect,
-        dismiss_playback, dispatch_media, embed_rect, engine_files_plan, engine_plan, engine_step,
-        event_name, format_obs_line, host_child_style, host_create_style, host_style_starts_hidden,
-        keep_main_window, launches_external_vlc, libvlc_argc, libvlc_instance_args,
-        live_size_differs_half, locate_vlc_root, marker_name, pe_machine, playback_args,
-        pos_is_noop, rect_changed, rects_overlap, replay_allowed, sanitize_token, select_vlc,
-        start_would_abort_in_ucrt, surface_style_for_libvlc, swp_names, vlc_candidates,
-        vlc_playback_args, volume_commands, volume_percent,
+        VLC_NOT_V3, VLC_PLUGINS_MISSING, VLC_WRONG_ARCH, WS_CHILD, admit_trace_line,
+        app_bundle_decision, app_local_vlc_dir, apply_engine_callback, begin_playback,
+        callback_is_current, check_engine_dir, choose_variant_url, clamp_window_change,
+        client_pixels, close_button_rect, dismiss_playback, dispatch_media, embed_rect,
+        engine_files_plan, engine_plan, engine_step, event_name, format_obs_line, host_child_style,
+        host_create_style, host_style_starts_hidden, keep_main_window, launches_external_vlc,
+        libvlc_argc, libvlc_instance_args, live_size_differs_half, locate_vlc_root, marker_name,
+        pe_machine, playback_args, pos_is_noop, rect_changed, rects_overlap, replay_allowed,
+        sanitize_token, select_vlc, start_would_abort_in_ucrt, surface_style_for_libvlc, swp_names,
+        video_engine_line, vlc_candidates, vlc_playback_args, volume_commands, volume_percent,
     };
     use std::path::{Path, PathBuf};
     use termy_x::model::MediaKind;
@@ -3910,6 +3956,50 @@ mod tests {
         );
         assert!(!VLC_BUNDLE_INCOMPLETE.contains("http"));
         assert!(!launches_external_vlc());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_engine_check_runs_plays_checks_and_spots_vlc_4() {
+        let root = std::env::temp_dir().join(format!("termy-vlc-check-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("plugins").join("codec")).unwrap();
+        let pe = amd64_pe();
+        let mut vlc3 = pe.clone();
+        vlc3.extend_from_slice(b"libvlc_new\0libvlc_media_player_stop\0libvlc_release\0");
+        let mut vlc4 = pe.clone();
+        vlc4.extend_from_slice(b"libvlc_new\0libvlc_media_player_stop_async\0");
+        std::fs::write(root.join("libvlccore.dll"), &pe).unwrap();
+        let plugin = root
+            .join("plugins")
+            .join("codec")
+            .join("libavcodec_plugin.dll");
+        std::fs::write(&plugin, &pe).unwrap();
+
+        std::fs::write(root.join("libvlc.dll"), &vlc3).unwrap();
+        assert_eq!(check_engine_dir(&root), Ok(()));
+        let line = video_engine_line(&Ok(root.clone()), "Ignition");
+        assert!(
+            line.starts_with("Video ready ✓ VLC 3 engine, 64-bit"),
+            "{line}"
+        );
+        assert!(line.contains("inside Ignition"));
+
+        std::fs::write(root.join("libvlc.dll"), &vlc4).unwrap();
+        assert_eq!(check_engine_dir(&root), Err(VLC_NOT_V3.to_string()));
+
+        std::fs::write(root.join("libvlc.dll"), &vlc3).unwrap();
+        std::fs::remove_file(&plugin).unwrap();
+        assert_eq!(
+            check_engine_dir(&root),
+            Err(VLC_PLUGINS_MISSING.to_string())
+        );
+        std::fs::remove_file(root.join("libvlccore.dll")).unwrap();
+        assert_eq!(check_engine_dir(&root), Err(VLC_ENGINE_MISSING.to_string()));
+
+        let missing = video_engine_line(&Err(VLC_NOT_FOUND.to_string()), "Ignition");
+        assert!(missing.starts_with("Video not ready: "), "{missing}");
+        assert!(missing.contains("beside Ignition") && !missing.contains("Termy"));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

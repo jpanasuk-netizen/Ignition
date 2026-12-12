@@ -15,6 +15,9 @@ use crate::trends_desk::TrendsDesk;
 use termy_x::model::{MediaItem, MediaKind};
 use termy_x::trends_desk::{play_badge, preview_url, read_cached, tile_grid, write_cached};
 
+/// The name player notices use here; they are written for Termy X.
+const APP: &str = "Ignition";
+
 #[derive(Clone)]
 enum Load {
     Loading,
@@ -38,6 +41,9 @@ pub(crate) struct MediaDesk {
     pending: Option<PendingPlay>,
     needs_focus: bool,
     pub(crate) notice: String,
+    /// The Settings video check: what Play would load, or why it would not.
+    pub(crate) engine_line: String,
+    engine_checking: bool,
 }
 
 impl Default for MediaDesk {
@@ -50,6 +56,8 @@ impl Default for MediaDesk {
             pending: None,
             needs_focus: false,
             notice: String::new(),
+            engine_line: String::new(),
+            engine_checking: false,
         }
     }
 }
@@ -74,6 +82,33 @@ impl MediaDesk {
 impl TrendsDesk {
     pub(crate) fn close_media(&mut self) -> bool {
         self.media.close()
+    }
+
+    /// Settings → VIDEO & PHOTOS: run Play's engine checks without playing
+    /// anything, off the UI thread, and say in one line whether video works.
+    pub(crate) fn check_video_engine(&mut self, cx: &mut Context<Self>) {
+        if self.media.engine_checking {
+            return;
+        }
+        self.media.engine_checking = true;
+        self.media.engine_line = "Checking the video engine…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let check = cx
+                .background_executor()
+                .spawn(async move { crate::x_panel::player::video_engine_check() })
+                .await;
+            let _ = this.update(cx, |desk, cx| {
+                desk.media.engine_checking = false;
+                desk.media.engine_line = crate::x_panel::player::video_engine_line(&check, APP);
+                termy_x::trends_desk::append_desk_log(
+                    &desk.data_root,
+                    &format!("INFO media: engine check: {}", desk.media.engine_line),
+                );
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn media_blocks_card_click(&self) -> bool {
@@ -246,7 +281,8 @@ impl TrendsDesk {
         }
         let hwnd = window_hwnd(window);
         if hwnd == 0 {
-            self.media.notice = "Video playback needs the Termy window.".into();
+            self.media.notice =
+                "Video plays inside the window on Windows, with VLC's 64-bit engine.".into();
             return;
         }
         let size = window.viewport_size();
@@ -320,7 +356,10 @@ impl TrendsDesk {
         ) {
             Ok(player) => {
                 self.media.player = Some(player);
-                self.media.notice = crate::x_panel::player::VLC_OPEN_NOTICE.into();
+                self.media.notice = crate::x_panel::player::notice_for_app(
+                    crate::x_panel::player::VLC_OPEN_NOTICE,
+                    APP,
+                );
                 self.media.needs_focus = true;
                 termy_x::trends_desk::append_desk_log(
                     &self.data_root,
@@ -328,7 +367,7 @@ impl TrendsDesk {
                 );
             }
             Err(error) => {
-                self.media.notice = error.clone();
+                self.media.notice = crate::x_panel::player::notice_for_app(&error, APP);
                 termy_x::trends_desk::append_desk_log(
                     &self.data_root,
                     &format!("INFO media: video did not open: {error}"),
