@@ -8,6 +8,7 @@ mod agents;
 mod attention;
 mod autoscroll;
 mod brand_playbook;
+pub mod breakout;
 mod cards;
 mod carousel;
 mod dankoe;
@@ -70,6 +71,7 @@ pub use brand_playbook::{
     BRAND_PLAYBOOK, PLAYBOOK_FILE, PlaybookProgress, PlaybookStep, load_playbook, playbook_file,
     playbook_status_line, save_playbook,
 };
+pub use breakout::{Breakout, PriorRead, breakout, compact as compact_count, update_breakouts};
 pub use cards::{
     COMPANION_HEIGHT, COMPANION_WIDTH, DOCK_WIDTH, DRAFTING_PLACEHOLDER, DeskFrame, EditPopout,
     LOCKED_OPEN_WIDTH, PinkPost, ReplyPhase, SELECT_CYAN, SELECT_PINK, SubjectPage,
@@ -203,7 +205,8 @@ pub use viral_formats::{
     bind_take_reply_context, card_opportunity_badge, cycle_stanley_format, matches_watchlist,
     original_post_rules_block, pick_stanley_format, post_age_secs, rank_posts_for_replies,
     recommend_three_formats, reply_opportunity_score, reply_rules_block, reply_window_multiplier,
-    sort_ids_for_replies, stanley_by_number, stanley_for_bucket, stanley_row_label,
+    sort_ids_for_replies, sort_ids_for_replies_boosted, stanley_by_number, stanley_for_bucket,
+    stanley_row_label,
 };
 pub use viral_hooks::{
     HookGuard, VIRAL_HOOKS, ViralHook, active_take_hook, bind_take_hook, bind_take_hook_for_post,

@@ -564,12 +564,24 @@ pub fn sort_ids_for_replies(
     now_unix: i64,
     watchlist_handles: &[String],
 ) -> Vec<String> {
+    sort_ids_for_replies_boosted(posts, now_unix, watchlist_handles, |_| 1.0)
+}
+
+/// `sort_ids_for_replies` with a per-post multiplier, such as a breakout
+/// reading: a post taking off right now floats up, one that peaked sinks.
+/// Equal scores keep their order.
+pub fn sort_ids_for_replies_boosted(
+    posts: &[&SourcePost],
+    now_unix: i64,
+    watchlist_handles: &[String],
+    boost: impl Fn(&str) -> f64,
+) -> Vec<String> {
     let mut rows: Vec<(String, f64)> = posts
         .iter()
         .map(|post| {
             let watch = matches_watchlist(&post.author, watchlist_handles);
             let score = reply_opportunity_score(post, now_unix, watch, None).score;
-            (post.id.clone(), score)
+            (post.id.clone(), score * boost(&post.id))
         })
         .collect();
     rows.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
@@ -616,6 +628,19 @@ pub fn card_opportunity_badge(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_boost_reorders_replies_and_no_boost_keeps_the_plain_order() {
+        let hot = sample_post("hot", "ada", 30, 400, 5);
+        let rising = sample_post("rising", "bob", 30, 300, 5);
+        let posts = [&hot, &rising];
+        let plain = sort_ids_for_replies(&posts, 1_700_000_000, &[]);
+        assert_eq!(plain, vec!["hot".to_string(), "rising".to_string()]);
+        let boosted = sort_ids_for_replies_boosted(&posts, 1_700_000_000, &[], |id| {
+            if id == "rising" { 2.5 } else { 1.0 }
+        });
+        assert_eq!(boosted, vec!["rising".to_string(), "hot".to_string()]);
+    }
 
     fn sample_post(id: &str, author: &str, mins_ago: i64, likes: u64, replies: u64) -> SourcePost {
         let now = 1_700_000_000i64;

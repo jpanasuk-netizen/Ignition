@@ -125,7 +125,17 @@ impl TrendsDesk {
                 .iter()
                 .map(|account| account.handle.clone())
                 .collect();
-            let order = termy_x::trends_desk::sort_ids_for_replies(&rows, Self::now_unix(), &watch);
+            // A post taking off right now floats up; one that peaked sinks.
+            let order = termy_x::trends_desk::sort_ids_for_replies_boosted(
+                &rows,
+                Self::now_unix(),
+                &watch,
+                |id| {
+                    self.breakouts
+                        .get(id)
+                        .map_or(1.0, termy_x::trends_desk::Breakout::rank_boost)
+                },
+            );
             rows.sort_by_key(|post| {
                 order
                     .iter()

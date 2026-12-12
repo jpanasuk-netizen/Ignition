@@ -151,6 +151,37 @@ pub fn save_posts(root: &Path, posts: &[SourcePost], now: i64) {
     }
 }
 
+/// The last stored read of each post: its counts and when it was seen. Read
+/// before `save_posts` overwrites them, so a refresh can measure the pace
+/// between two reads (see `breakout`). Unknown posts are simply absent.
+pub fn prior_reads(root: &Path, ids: &[String]) -> HashMap<String, super::breakout::PriorRead> {
+    let mut out = HashMap::new();
+    let Ok(conn) = open(root) else {
+        return out;
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT likes, reposts, replies, views, last_seen_unix FROM posts WHERE card_id = ?1",
+    ) else {
+        return out;
+    };
+    let count = |value: i64| u64::try_from(value).unwrap_or(0);
+    for id in ids {
+        let read = stmt.query_row(params![id], |row| {
+            Ok(super::breakout::PriorRead {
+                likes: count(row.get(0)?),
+                reposts: count(row.get(1)?),
+                replies: count(row.get(2)?),
+                views: count(row.get(3)?),
+                seen_unix: row.get(4)?,
+            })
+        });
+        if let Ok(read) = read {
+            out.insert(id.clone(), read);
+        }
+    }
+    out
+}
+
 pub fn save_run(root: &Path, topic_id: &str, query: &str, kind: &str, post_count: usize, now: i64) {
     if let Ok(conn) = open(root) {
         let _ = conn.execute(
@@ -305,6 +336,25 @@ pub fn has_fetched_feed(root: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prior_reads_return_the_last_saved_counts_before_a_refresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let post = SourcePost {
+            id: "77".into(),
+            likes: 120,
+            reposts: 9,
+            replies: 4,
+            views: 5_000,
+            ..SourcePost::default()
+        };
+        save_posts(dir.path(), std::slice::from_ref(&post), 1_000);
+        let ids = vec!["77".to_string(), "missing".to_string()];
+        let reads = prior_reads(dir.path(), &ids);
+        let read = reads.get("77").copied().unwrap();
+        assert_eq!(read, super::super::breakout::PriorRead::of(&post, 1_000));
+        assert!(!reads.contains_key("missing"));
+    }
 
     #[test]
     fn confirmed_replied_refs_collects_ids_and_urls_and_skips_failed() {

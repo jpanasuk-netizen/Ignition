@@ -189,6 +189,8 @@ pub struct TrendsDesk {
     pub(crate) voice_cache: xl_voice_cache::VoiceCache,
     pub(crate) hook_menu: bool,
     pub(crate) stream_take: String,
+    /// Pace between the last two reads of each post (see `breakout`).
+    pub(crate) breakouts: HashMap<String, termy_x::trends_desk::Breakout>,
     pub(crate) more_take: bool,
     pub(crate) draft_busy: HashSet<String>,
     pub(crate) draft_errors: HashMap<String, String>,
@@ -389,6 +391,7 @@ impl TrendsDesk {
             voice_cache: xl_voice_cache::VoiceCache::default(),
             hook_menu: false,
             stream_take: String::new(),
+            breakouts: HashMap::new(),
             more_take: false,
             draft_busy: HashSet::new(),
             draft_errors: HashMap::new(),
@@ -684,6 +687,13 @@ impl TrendsDesk {
         saved: Vec<Option<termy_x::trends_desk::StoredReport>>,
     ) {
         let (done_ids, done_urls) = crate::xl_pack::done_ids_urls(&self.pack, &self.takes);
+        // Last stored counts, read before this refresh overwrites them.
+        let fresh_ids: Vec<String> = outcomes
+            .iter()
+            .filter(|outcome| outcome.kind == OutcomeKind::Fresh)
+            .flat_map(|outcome| outcome.posts.iter().map(|post| post.id.clone()))
+            .collect();
+        let priors = termy_x::trends_desk::db::prior_reads(&self.data_root, &fresh_ids);
         for (outcome, written) in outcomes.into_iter().zip(saved) {
             let Some(column) = self
                 .columns
@@ -709,6 +719,8 @@ impl TrendsDesk {
                     .posts
                     .retain(|post| !done_ids.contains(&post.id) && !done_urls.contains(&post.url));
                 let now = termy_x::time::unix_now();
+                let posts = &column.view.posts;
+                termy_x::trends_desk::update_breakouts(&mut self.breakouts, posts, &priors, now);
                 termy_x::trends_desk::db::save_posts(&self.data_root, &column.view.posts, now);
                 termy_x::trends_desk::db::save_run(
                     &self.data_root,
