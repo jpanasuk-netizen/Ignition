@@ -929,10 +929,9 @@ impl TrendsDesk {
                                 if desk.take_epoch != epoch {
                                     return;
                                 }
-                                let internal =
-                                    termy_x::trends_desk::parse_hook_picks_msg(&msg).is_some()
-                                        || termy_x::trends_desk::parse_format_picks_msg(&msg)
-                                            .is_some();
+                                let internal = termy_x::trends_desk::parse_hook_picks_msg(&msg)
+                                    .is_some()
+                                    || termy_x::trends_desk::parse_format_picks_msg(&msg).is_some();
                                 if let Some(id) =
                                     desk.popout.as_ref().map(|pop| pop.card_id.clone())
                                 {

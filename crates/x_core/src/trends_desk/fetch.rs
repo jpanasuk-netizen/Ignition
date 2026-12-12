@@ -537,11 +537,7 @@ fn rank_hidden20(posts: Vec<SourcePost>, cap: Option<usize>) -> Vec<SourcePost> 
     filter_hidden20(posts, now, cap)
 }
 
-fn filter_hidden20(
-    posts: Vec<SourcePost>,
-    now_unix: i64,
-    cap: Option<usize>,
-) -> Vec<SourcePost> {
+fn filter_hidden20(posts: Vec<SourcePost>, now_unix: i64, cap: Option<usize>) -> Vec<SourcePost> {
     let mut fresh: Vec<SourcePost> = posts
         .into_iter()
         .filter(|post| {
@@ -645,9 +641,10 @@ fn hermes_dir_fallback() -> Option<PathBuf> {
 }
 
 fn dirs_hermes_node() -> PathBuf {
-    std::env::var("LOCALAPPDATA")
-        .map(|base| PathBuf::from(base).join("hermes").join("node"))
-        .unwrap_or_else(|_| PathBuf::from("hermes").join("node"))
+    std::env::var("LOCALAPPDATA").map_or_else(
+        |_| PathBuf::from("hermes").join("node"),
+        |base| PathBuf::from(base).join("hermes").join("node"),
+    )
 }
 
 fn hermes_ready(dir: &Path) -> bool {
@@ -1193,16 +1190,10 @@ mod tests {
         let top = search_args_for("ai", 20, "popular");
         let latest = search_args_for("ai", 20, "newest");
         assert!(top.windows(2).any(|pair| pair == ["--product", "top"]));
-        assert!(
-            latest
-                .windows(2)
-                .any(|pair| pair == ["--product", "live"])
-        );
+        assert!(latest.windows(2).any(|pair| pair == ["--product", "live"]));
         let hidden = search_args_for("ai", 20, HIDDEN20_SORT);
         assert!(
-            hidden
-                .windows(2)
-                .any(|pair| pair == ["--product", "live"]),
+            hidden.windows(2).any(|pair| pair == ["--product", "live"]),
             "hidden20 seeds from Live so fresh posts survive the local filter"
         );
     }
