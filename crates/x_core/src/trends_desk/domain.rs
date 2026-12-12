@@ -901,7 +901,7 @@ fn default_frame_height() -> u32 {
 impl Default for DeskSettings {
     fn default() -> Self {
         Self {
-            reply_as: "@YourHandle".into(),
+            reply_as: "@Jasper_Black".into(),
             focus: default_focus(),
             auto: false,
             every_minutes: default_every(),
@@ -1207,6 +1207,7 @@ pub enum Surface {
     Vault,
     Playbook,
     Operator,
+    Scanner,
     Settings,
 }
 
@@ -1222,6 +1223,7 @@ pub enum Nav {
     Vault,
     Playbook,
     Operator,
+    Scanner,
     Settings,
 }
 
@@ -1244,6 +1246,7 @@ pub fn surface_after_nav(_current: Surface, nav: Nav) -> Surface {
         Nav::Vault => Surface::Vault,
         Nav::Playbook => Surface::Playbook,
         Nav::Operator => Surface::Operator,
+        Nav::Scanner => Surface::Scanner,
         Nav::Settings => Surface::Settings,
     }
 }

@@ -15,6 +15,8 @@ pub mod db;
 mod desk_cmd;
 mod domain;
 mod fetch;
+#[path = "scanner.rs"]
+pub mod scanner;
 pub mod formats;
 mod grok_take;
 mod growth;
@@ -100,13 +102,18 @@ pub use domain::{
     reply_dry_run_args, search_query, shift_index, slug_id, surface_after_nav, topic_id_ok,
 };
 pub use fetch::{
-    DESK_PROFILE, DraftPrep, InspectedPost, InspectedReply, OpenCliDesk, SEARCH_TIMEOUT,
-    SessionState, SessionStatus, desk_profile, desk_profile_missing, detect_opencli_handle,
-    engage_opencli, handoff_draft_to_termy_x, normalize_status_target, post_quote_opencli,
-    post_reply_opencli, post_tweet_opencli, prepare_draft, prepare_draft_file,
+    DESK_PROFILE, DraftPrep, HIDDEN20_SORT, HIDDEN20_WINDOW_SECS, InspectedPost, InspectedReply,
+    OpenCliDesk, SEARCH_TIMEOUT, SessionState, SessionStatus, desk_profile, desk_profile_missing,
+    detect_opencli_handle, engage_opencli, handoff_draft_to_termy_x, normalize_status_target,
+    post_quote_opencli, post_reply_opencli, post_tweet_opencli, prepare_draft, prepare_draft_file,
     refuse_unsafe_cli_name, run_topics, search_args,
 };
-pub use formats::{FormatGuard, active_take_format, bind_take_format_for_post, reply_format_hint};
+pub use formats::{FormatGuard, active_take_format, bind_take_format_for_post, reply_format_hint, parse_format_picks_msg};
+pub use scanner::{
+    DaySummary, MetricPoint, ScannerCard, TrackerAlert, append_format_card, load_seen,
+    load_tracker_alerts, milestone_alert, rank_by_velocity, save_seen, save_tracker_alerts,
+    spike_alert, summary_24h, tracker_csv_rows,
+};
 pub use grok_take::{
     GrokModel, bind_grok_model, bind_grok_stream, parse_grok_models, refresh_grok_models,
     run_grok_prompt, take_cleared_grok_model,

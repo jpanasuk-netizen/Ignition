@@ -782,6 +782,84 @@ pub fn published_since(root: &Path, since_unix: i64) -> Vec<(String, String, Str
     out
 }
 
+/// A tracked post's snapshot series: (unix, views, likes, reposts, replies),
+/// oldest first.
+pub fn metrics_for_card(
+    root: &Path,
+    card_id: &str,
+) -> Vec<(i64, i64, i64, i64, i64)> {
+    let mut out = Vec::new();
+    let Ok(conn) = open(root) else {
+        return out;
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT captured_unix, views, likes, reposts, replies FROM post_metrics
+         WHERE card_id = ?1 ORDER BY captured_unix",
+    ) else {
+        return out;
+    };
+    if let Ok(rows) = stmt.query_map(params![card_id], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, i64>(3)?,
+            row.get::<_, i64>(4)?,
+        ))
+    }) {
+        out.extend(rows.flatten());
+    }
+    out
+}
+
+/// The newest tracked post's CSV text (tracker export shape), or `None`
+/// when nothing has snapshots yet.
+pub fn newest_tracker_csv(root: &Path) -> Option<(String, String)> {
+    let conn = open(root).ok()?;
+    let card_id: String = conn
+        .query_row(
+            "SELECT card_id FROM post_metrics ORDER BY captured_unix DESC LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .ok()?;
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT captured_unix, views, likes, reposts, replies FROM post_metrics
+         WHERE card_id = ?1 ORDER BY captured_unix",
+    ) else {
+        return None;
+    };
+    let rows = stmt
+        .query_map(params![card_id], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, i64>(4)?,
+            ))
+        })
+        .ok()?
+        .flatten()
+        .collect::<Vec<_>>();
+    if rows.is_empty() {
+        return None;
+    }
+    let lines: Vec<String> = rows
+        .iter()
+        .map(|(unix, views, likes, reposts, replies)| {
+            format!("{unix},{views},{likes},0,{reposts},0,{replies}")
+        })
+        .collect();
+    Some((
+        card_id,
+        format!(
+            "timestamp,views,likes,bookmarks,reposts,quotes,replies\n{}\n",
+            lines.join("\n")
+        ),
+    ))
+}
+
 /// Distinct local days with published activity, newest first.
 pub fn published_days(root: &Path) -> Vec<String> {
     let mut out = Vec::new();

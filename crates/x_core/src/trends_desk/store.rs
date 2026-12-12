@@ -433,12 +433,12 @@ mod tests {
         let store = DeskStore::new(dir.path());
         let mut settings = DeskSettings::default();
         settings.focus = "Finance".into();
-        settings.reply_as = "@YourHandle".into();
+        settings.reply_as = "@Jasper_Black".into();
         settings.daily_at = "06:30".into();
         store.save_settings(&settings).unwrap();
         let loaded = store.load_settings();
         assert_eq!(loaded.focus, "Finance");
-        assert_eq!(loaded.reply_as, "@YourHandle");
+        assert_eq!(loaded.reply_as, "@Jasper_Black");
         assert_eq!(loaded.daily_at, "06:30");
         let topics = vec![
             Topic::law(),
