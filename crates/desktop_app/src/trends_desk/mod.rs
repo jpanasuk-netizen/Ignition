@@ -166,6 +166,10 @@ pub struct TrendsDesk {
     pub(crate) mcp_tools: Vec<String>,
     pub(crate) mcp_connecting: bool,
     pub(crate) provider_menu: bool,
+    /// Scanner lane: the latest velocity cards and tracker alerts.
+    pub(crate) scanner_cards: Vec<termy_x::trends_desk::ScannerCard>,
+    pub(crate) scanner_busy: bool,
+    pub(crate) tracker_alerts: Vec<termy_x::trends_desk::TrackerAlert>,
     pub(crate) extra_models: Vec<(String, String)>,
     pub(crate) verify_line: String,
     pub(crate) verify_ok: Option<bool>,
@@ -204,6 +208,7 @@ pub(crate) struct InlineRead {
 impl TrendsDesk {
     pub fn new(options: DeskOptions, cx: &mut Context<Self>) -> Self {
         let data_root = termy_xl_data_root();
+        let tracker_alerts = termy_x::trends_desk::load_tracker_alerts(&data_root);
         let (store, writable) = match DeskStore::open_isolated(&data_root) {
             Ok(store) => (store, true),
             Err(_) => (
@@ -391,6 +396,9 @@ impl TrendsDesk {
             draft_errors: HashMap::new(),
             dk,
             studio: xl_post_studio::StudioUi::default(),
+            scanner_cards: Vec::new(),
+            scanner_busy: false,
+            tracker_alerts,
         };
         for (id, take) in desk.pack.current_takes.clone() {
             desk.takes.insert(
@@ -479,6 +487,7 @@ impl TrendsDesk {
         self.spawn_refresh(cx);
         self.refresh_ignition(cx);
         self.spawn_ignition_capture(cx);
+        self.spawn_scanner_lane(cx);
         self.spawn_follow(cx);
         self.spawn_blink(cx);
         self.probe_hermes_models(cx);
@@ -1411,6 +1420,7 @@ impl Render for TrendsDesk {
                             Surface::Vault => self.vault_view(cx),
                             Surface::Playbook => self.playbook_view(width, cx),
                             Surface::Operator => self.operator_view(width, cx),
+                            Surface::Scanner => self.scanner_view(cx),
                             Surface::Settings => self.settings_view(cx),
                         });
                     body
@@ -1446,6 +1456,9 @@ mod xl_autoscroll;
 mod xl_ignition_view;
 #[path = "../xl_loop.rs"]
 pub(crate) mod xl_loop;
+#[path = "../xl_scanner_view.rs"]
+mod xl_scanner_view;
+mod scanner_lane;
 #[path = "../xl_media.rs"]
 mod xl_media;
 #[path = "../xl_post_studio.rs"]

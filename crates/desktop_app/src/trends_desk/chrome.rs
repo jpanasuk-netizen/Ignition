@@ -389,6 +389,13 @@ impl TrendsDesk {
                 Nav::Operator,
             ))
             .child(nav_button(
+                "desk-nav-scanner",
+                "Scanner",
+                current == Surface::Scanner,
+                cx,
+                Nav::Scanner,
+            ))
+            .child(nav_button(
                 "desk-nav-settings",
                 "Settings",
                 current == Surface::Settings,

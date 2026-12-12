@@ -245,6 +245,11 @@ impl TrendsDesk {
             self.hook_picks_for = card_id;
             return;
         }
+        if termy_x::trends_desk::parse_format_picks_msg(&msg).is_some() {
+            // The format binding already happened in the drafting thread;
+            // the message is internal state, never user-facing text.
+            return;
+        }
         if msg.starts_with("Why it's popping:") {
             self.why_popping = msg.clone();
             self.why_popping_for = card_id;

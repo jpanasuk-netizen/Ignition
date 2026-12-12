@@ -15,6 +15,8 @@ pub mod db;
 mod desk_cmd;
 mod domain;
 mod fetch;
+#[path = "scanner.rs"]
+pub mod scanner;
 pub mod formats;
 mod grok_take;
 mod growth;
@@ -106,7 +108,12 @@ pub use fetch::{
     post_quote_opencli, post_reply_opencli, post_tweet_opencli, prepare_draft, prepare_draft_file,
     refuse_unsafe_cli_name, run_topics, search_args,
 };
-pub use formats::{FormatGuard, active_take_format, bind_take_format_for_post, reply_format_hint};
+pub use formats::{FormatGuard, active_take_format, bind_take_format_for_post, reply_format_hint, parse_format_picks_msg};
+pub use scanner::{
+    DaySummary, MetricPoint, ScannerCard, TrackerAlert, append_format_card, load_seen,
+    load_tracker_alerts, milestone_alert, rank_by_velocity, save_seen, save_tracker_alerts,
+    spike_alert, summary_24h, tracker_csv_rows,
+};
 pub use grok_take::{
     GrokModel, bind_grok_model, bind_grok_stream, parse_grok_models, refresh_grok_models,
     run_grok_prompt, take_cleared_grok_model,

@@ -917,11 +917,15 @@ impl TrendsDesk {
                     Err(std::sync::mpsc::TryRecvError::Empty) => {
                         while let Ok(msg) = note_rx.try_recv() {
                             let _ = this.update(cx, |desk, cx| {
+                                let internal =
+                                    termy_x::trends_desk::parse_hook_picks_msg(&msg).is_some()
+                                        || termy_x::trends_desk::parse_format_picks_msg(&msg)
+                                            .is_some();
                                 if let Some(id) =
                                     desk.popout.as_ref().map(|pop| pop.card_id.clone())
                                 {
                                     desk.take_note_msg(id, msg);
-                                } else {
+                                } else if !internal {
                                     desk.action_note = msg;
                                 }
                                 cx.notify();

@@ -89,7 +89,7 @@ impl OpenCliDesk {
         Self {
             bin: config.opencli_bin.clone(),
             runner,
-            hermes_dir: hermes_dir_from_env(),
+            hermes_dir: hermes_dir_from_env().or_else(hermes_dir_fallback),
         }
     }
 
@@ -488,13 +488,13 @@ pub const HIDDEN20_SORT: &str = "hidden20";
 pub const HIDDEN20_WINDOW_SECS: i64 = 20 * 60;
 
 /// Same OpenCLI search the desk already uses. `popular` asks for Top posts;
-/// `newest` and `hidden20` ask for Latest (the 20-minute filter and ranking
-/// happen locally, and Latest keeps fresh posts from ageing out of the
-/// limit before the filter sees them). The query and flags are unchanged.
+/// `newest` and `hidden20` ask for Live (the 20-minute filter and ranking
+/// happen locally, and Live keeps fresh posts from ageing out of the limit
+/// before the filter sees them). The query and flags are otherwise unchanged.
 pub fn search_args_for(query: &str, limit: usize, sort: &str) -> Vec<String> {
     let query = argv_text(query);
     let product = if sort == "newest" || sort == HIDDEN20_SORT {
-        "latest"
+        "live"
     } else {
         "top"
     };
@@ -629,6 +629,25 @@ fn hermes_dir_from_env() -> Option<PathBuf> {
     let raw = std::env::var("OPENCLI_HERMES_NODE_DIR").ok()?;
     let dir = PathBuf::from(raw.trim());
     hermes_ready(&dir).then_some(dir)
+}
+
+/// The Hermes node install ships the OpenCLI the desk is built against.
+/// When the env var is not set (double-clicked exe, Start Menu), fall back
+/// to the standard install location so OpenCLI detection does not depend
+/// on how the app was launched. `hermes_ready` still validates the layout.
+fn hermes_dir_fallback() -> Option<PathBuf> {
+    if cfg!(windows) {
+        let dir = dirs_hermes_node();
+        hermes_ready(&dir).then_some(dir)
+    } else {
+        None
+    }
+}
+
+fn dirs_hermes_node() -> PathBuf {
+    std::env::var("LOCALAPPDATA")
+        .map(|base| PathBuf::from(base).join("hermes").join("node"))
+        .unwrap_or_else(|_| PathBuf::from("hermes").join("node"))
 }
 
 fn hermes_ready(dir: &Path) -> bool {
@@ -1177,14 +1196,14 @@ mod tests {
         assert!(
             latest
                 .windows(2)
-                .any(|pair| pair == ["--product", "latest"])
+                .any(|pair| pair == ["--product", "live"])
         );
         let hidden = search_args_for("ai", 20, HIDDEN20_SORT);
         assert!(
             hidden
                 .windows(2)
-                .any(|pair| pair == ["--product", "latest"]),
-            "hidden20 seeds from Latest so fresh posts survive the local filter"
+                .any(|pair| pair == ["--product", "live"]),
+            "hidden20 seeds from Live so fresh posts survive the local filter"
         );
     }
 
