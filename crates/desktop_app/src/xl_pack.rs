@@ -535,6 +535,26 @@ impl TrendsDesk {
             self.start_run(std::slice::from_ref(&id), cx);
         }
     }
+    /// True while the Termy X area list or one of its areas is on screen.
+    pub(crate) fn termy_board_open(&self) -> bool {
+        matches!(self.board.as_str(), "termy" | "xpanel")
+    }
+
+    /// The Termy X areas (Timeline, Search, Trends, Compose, TermyXL, Follow,
+    /// Receipts), one click from every tab instead of only from the palette.
+    pub(crate) fn open_termy_areas(&mut self, cx: &mut Context<Self>) {
+        self.nav(termy_x::trends_desk::Nav::Columns, cx);
+        self.board = "termy".into();
+        cx.notify();
+    }
+
+    /// Leave the Termy X areas for the subject's cards.
+    pub(crate) fn close_termy_board(&mut self) {
+        if self.termy_board_open() {
+            self.board = "subject".into();
+        }
+    }
+
     pub(crate) fn open_x_section(
         &mut self,
         section: crate::x_panel::XSection,
