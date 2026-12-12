@@ -166,6 +166,10 @@ pub struct TrendsDesk {
     pub(crate) mcp_tools: Vec<String>,
     pub(crate) mcp_connecting: bool,
     pub(crate) provider_menu: bool,
+    /// Scanner lane: the latest velocity cards and tracker alerts.
+    pub(crate) scanner_cards: Vec<termy_x::trends_desk::ScannerCard>,
+    pub(crate) scanner_busy: bool,
+    pub(crate) tracker_alerts: Vec<termy_x::trends_desk::TrackerAlert>,
     pub(crate) extra_models: Vec<(String, String)>,
     pub(crate) verify_line: String,
     pub(crate) verify_ok: Option<bool>,
@@ -189,6 +193,8 @@ pub struct TrendsDesk {
     pub(crate) voice_cache: xl_voice_cache::VoiceCache,
     pub(crate) hook_menu: bool,
     pub(crate) stream_take: String,
+    /// Pace between the last two reads of each post (see `breakout`).
+    pub(crate) breakouts: HashMap<String, termy_x::trends_desk::Breakout>,
     pub(crate) more_take: bool,
     pub(crate) draft_busy: HashSet<String>,
     pub(crate) draft_errors: HashMap<String, String>,
@@ -206,6 +212,7 @@ pub(crate) struct InlineRead {
 impl TrendsDesk {
     pub fn new(options: DeskOptions, cx: &mut Context<Self>) -> Self {
         let data_root = termy_xl_data_root();
+        let tracker_alerts = termy_x::trends_desk::load_tracker_alerts(&data_root);
         let (store, writable) = match DeskStore::open_isolated(&data_root) {
             Ok(store) => (store, true),
             Err(_) => (
@@ -389,11 +396,15 @@ impl TrendsDesk {
             voice_cache: xl_voice_cache::VoiceCache::default(),
             hook_menu: false,
             stream_take: String::new(),
+            breakouts: HashMap::new(),
             more_take: false,
             draft_busy: HashSet::new(),
             draft_errors: HashMap::new(),
             dk,
             studio: xl_post_studio::StudioUi::default(),
+            scanner_cards: Vec::new(),
+            scanner_busy: false,
+            tracker_alerts,
         };
         for (id, take) in desk.pack.current_takes.clone() {
             desk.takes.insert(
@@ -485,6 +496,7 @@ impl TrendsDesk {
         self.spawn_refresh(cx);
         self.refresh_ignition(cx);
         self.spawn_ignition_capture(cx);
+        self.spawn_scanner_lane(cx);
         self.spawn_follow(cx);
         self.spawn_blink(cx);
         self.probe_hermes_models(cx);
@@ -601,7 +613,9 @@ impl TrendsDesk {
             } else {
                 "OpenCLI"
             };
-            let sort_label = if column.topic.sort == "popular" {
+            let sort_label = if column.topic.sort == termy_x::trends_desk::HIDDEN20_SORT {
+                "Hidden 20m"
+            } else if column.topic.sort == "popular" {
                 "Top"
             } else {
                 "Newest"
@@ -684,6 +698,13 @@ impl TrendsDesk {
         saved: Vec<Option<termy_x::trends_desk::StoredReport>>,
     ) {
         let (done_ids, done_urls) = crate::xl_pack::done_ids_urls(&self.pack, &self.takes);
+        // Last stored counts, read before this refresh overwrites them.
+        let fresh_ids: Vec<String> = outcomes
+            .iter()
+            .filter(|outcome| outcome.kind == OutcomeKind::Fresh)
+            .flat_map(|outcome| outcome.posts.iter().map(|post| post.id.clone()))
+            .collect();
+        let priors = termy_x::trends_desk::db::prior_reads(&self.data_root, &fresh_ids);
         for (outcome, written) in outcomes.into_iter().zip(saved) {
             let Some(column) = self
                 .columns
@@ -709,6 +730,8 @@ impl TrendsDesk {
                     .posts
                     .retain(|post| !done_ids.contains(&post.id) && !done_urls.contains(&post.url));
                 let now = termy_x::time::unix_now();
+                let posts = &column.view.posts;
+                termy_x::trends_desk::update_breakouts(&mut self.breakouts, posts, &priors, now);
                 termy_x::trends_desk::db::save_posts(&self.data_root, &column.view.posts, now);
                 termy_x::trends_desk::db::save_run(
                     &self.data_root,
@@ -1245,6 +1268,12 @@ impl TrendsDesk {
             self.field = None;
             return;
         }
+        if key == "enter" && self.field == Some(Field::StudioIdea) {
+            // Type the base idea, press Enter, get the angles.
+            self.field = None;
+            self.studio_generate(xl_post_studio::StudioGenMode::Angles, cx);
+            return;
+        }
         if key == "enter" && self.field == Some(Field::OperatorLine) {
             self.flush_operator_if_dirty();
             self.field = None;
@@ -1415,6 +1444,7 @@ impl Render for TrendsDesk {
                             Surface::Vault => self.vault_view(cx),
                             Surface::Playbook => self.playbook_view(width, cx),
                             Surface::Operator => self.operator_view(width, cx),
+                            Surface::Scanner => self.scanner_view(cx),
                             Surface::Settings => self.settings_view(cx),
                         });
                     body
@@ -1442,6 +1472,7 @@ impl Render for TrendsDesk {
 
 mod chrome;
 mod desk_loops;
+mod scanner_lane;
 #[path = "../xl_agents.rs"]
 mod xl_agents;
 #[path = "../xl_autoscroll.rs"]
@@ -1454,6 +1485,8 @@ pub(crate) mod xl_loop;
 mod xl_media;
 #[path = "../xl_post_studio.rs"]
 mod xl_post_studio;
+#[path = "../xl_scanner_view.rs"]
+mod xl_scanner_view;
 #[path = "../xl_studio_text.rs"]
 mod xl_studio_text;
 #[path = "../xl_voice_cache.rs"]

@@ -67,8 +67,8 @@ impl TrendsDesk {
             .items_center()
             .gap(px(6.0))
             .child(self.provider_dropdown(cx));
-        for (index, tone) in panel_tones().into_iter().enumerate() {
-            tools = tools.child(variant_chip(panel_tone_name(tone), index, cx));
+        for tone in panel_tones() {
+            tools = tools.child(self.tone_chip(panel_tone_name(tone), cx));
         }
         tools = tools.child(self.hook_cycle_chip(cx));
         tools = tools.child(box_button(
@@ -199,6 +199,10 @@ impl TrendsDesk {
                     .text_color(if over { rgb(0x7a0010) } else { rgb(0x3a0a24) })
                     .child(format!("{count}/280")),
             );
+            if let Some(read) = termy_x::trends_desk::tone_read(&shown, &pop.tone) {
+                let color = if read.landed() { 0x3a0a24 } else { 0x7a0010 };
+                left = left.child(div().text_color(rgb(color)).child(read.line()));
+            }
             let age = self.reply_post_age_secs(&pop.card_id);
             left = left.child(
                 div()
@@ -236,8 +240,12 @@ impl TrendsDesk {
                 ));
             }
             left = left.child(asks);
+        } else if generating {
+            let line = termy_x::trends_desk::drafting_take_line(&pop.tone);
+            left = left.child(div().text_color(rgb(0x3a0a24)).child(line));
         } else {
-            left = left.child(div().text_color(rgb(0x3a0a24)).child("Drafting…"));
+            let hint = "Type a reply, or pick a tone above to draft one.";
+            left = left.child(div().text_color(rgb(0x3a0a24)).child(hint));
         }
         if let Some(note) = post.note.clone().filter(|_| posted_url.is_none()) {
             left = left.child(div().text_color(rgb(0x7a0010)).child(note));
@@ -917,11 +925,18 @@ impl TrendsDesk {
                     Err(std::sync::mpsc::TryRecvError::Empty) => {
                         while let Ok(msg) = note_rx.try_recv() {
                             let _ = this.update(cx, |desk, cx| {
+                                // A switched-away take keeps talking; drop it.
+                                if desk.take_epoch != epoch {
+                                    return;
+                                }
+                                let internal = termy_x::trends_desk::parse_hook_picks_msg(&msg)
+                                    .is_some()
+                                    || termy_x::trends_desk::parse_format_picks_msg(&msg).is_some();
                                 if let Some(id) =
                                     desk.popout.as_ref().map(|pop| pop.card_id.clone())
                                 {
                                     desk.take_note_msg(id, msg);
-                                } else {
+                                } else if !internal {
                                     desk.action_note = msg;
                                 }
                                 cx.notify();
@@ -929,8 +944,10 @@ impl TrendsDesk {
                         }
                         while let Ok(chunk) = part_rx.try_recv() {
                             let _ = this.update(cx, |desk, cx| {
-                                desk.stream_take = chunk;
-                                cx.notify();
+                                if desk.take_epoch == epoch {
+                                    desk.stream_take = chunk;
+                                    cx.notify();
+                                }
                             });
                         }
                         let _ = this.update(cx, |_, cx| cx.notify());
@@ -1297,20 +1314,6 @@ impl TrendsDesk {
             }
         }
     }
-}
-
-fn variant_chip(
-    label: &'static str,
-    index: usize,
-    cx: &mut Context<TrendsDesk>,
-) -> gpui_kit::AnyElement {
-    box_button(&format!("desk-tone-{label}"), label, cx, move |this, cx| {
-        let _ = index;
-        this.action_note = format!("Drafting {label}…");
-        this.set_pop_tone(label);
-        this.request_another_take(cx);
-        cx.notify();
-    })
 }
 
 fn box_button(

@@ -8,6 +8,7 @@ mod agents;
 mod attention;
 mod autoscroll;
 mod brand_playbook;
+pub mod breakout;
 mod cards;
 mod carousel;
 mod dankoe;
@@ -32,6 +33,8 @@ pub mod post_studio;
 mod repost;
 mod retry;
 pub mod rewrite;
+#[path = "scanner.rs"]
+pub mod scanner;
 mod sent;
 mod signal_weights;
 mod snap;
@@ -39,6 +42,7 @@ mod store;
 mod take_hist;
 mod take_steer;
 mod takes;
+pub mod tone_lock;
 pub mod viral_formats;
 mod viral_hooks;
 mod viral_operator;
@@ -69,6 +73,7 @@ pub use brand_playbook::{
     BRAND_PLAYBOOK, PLAYBOOK_FILE, PlaybookProgress, PlaybookStep, load_playbook, playbook_file,
     playbook_status_line, save_playbook,
 };
+pub use breakout::{Breakout, PriorRead, breakout, compact as compact_count, update_breakouts};
 pub use cards::{
     COMPANION_HEIGHT, COMPANION_WIDTH, DOCK_WIDTH, DRAFTING_PLACEHOLDER, DeskFrame, EditPopout,
     LOCKED_OPEN_WIDTH, PinkPost, ReplyPhase, SELECT_CYAN, SELECT_PINK, SubjectPage,
@@ -101,13 +106,16 @@ pub use domain::{
     reply_dry_run_args, search_query, shift_index, slug_id, surface_after_nav, topic_id_ok,
 };
 pub use fetch::{
-    DESK_PROFILE, DraftPrep, InspectedPost, InspectedReply, OpenCliDesk, SEARCH_TIMEOUT,
-    SessionState, SessionStatus, desk_profile, desk_profile_missing, detect_opencli_handle,
-    engage_opencli, handoff_draft_to_termy_x, normalize_status_target, post_quote_opencli,
-    post_reply_opencli, post_tweet_opencli, prepare_draft, prepare_draft_file,
+    DESK_PROFILE, DraftPrep, HIDDEN20_SORT, HIDDEN20_WINDOW_SECS, InspectedPost, InspectedReply,
+    OpenCliDesk, SEARCH_TIMEOUT, SessionState, SessionStatus, desk_profile, desk_profile_missing,
+    detect_opencli_handle, engage_opencli, handoff_draft_to_termy_x, normalize_status_target,
+    post_quote_opencli, post_reply_opencli, post_tweet_opencli, prepare_draft, prepare_draft_file,
     refuse_unsafe_cli_name, run_topics, search_args,
 };
-pub use formats::{FormatGuard, active_take_format, bind_take_format_for_post, reply_format_hint};
+pub use formats::{
+    FormatGuard, active_take_format, bind_take_format_for_post, parse_format_picks_msg,
+    reply_format_hint,
+};
 pub use grok_take::{
     GrokModel, bind_grok_model, bind_grok_stream, parse_grok_models, refresh_grok_models,
     run_grok_prompt, take_cleared_grok_model,
@@ -156,6 +164,11 @@ pub use retry::{
     RETRY_BACKOFF, VYCE_RETRYING, bind_retry_notice, flatten_error, is_retryable, retry_result,
     vyce_busy_line,
 };
+pub use scanner::{
+    DaySummary, MetricPoint, ScannerCard, TrackerAlert, append_format_card, load_seen,
+    load_tracker_alerts, milestone_alert, rank_by_velocity, save_seen, save_tracker_alerts,
+    spike_alert, summary_24h, tracker_csv_rows,
+};
 pub use sent::{chicago_offset_secs, chicago_ymd, sent_today_and_total};
 pub use signal_weights::{
     DraftSurface, GuardFlag, GuardKind, PENALTIES, POSITIVE, PRE_POST_QUESTIONS, RefSignal,
@@ -192,13 +205,18 @@ pub use takes::{
     run_take_chain_with, settle_variants, specific_transport_error, take_chain_order, take_spawns,
     takes_halted, verify_status, with_grok_stub,
 };
+pub use tone_lock::{
+    STUDIO_TONES, ToneRead, ToneSignal, drafting_take_line, post_tone_contract, same_tone,
+    tone_lock_line, tone_name, tone_promise, tone_read, tone_rule_block,
+};
 pub use viral_formats::{
     FormatBucket, MixTarget, PASCIO_MIX, ReplyContextGuard, ReplyWindowInfo, STANLEY_FORMATS,
     STANLEY_REF_LABEL, StanleyFormat, VIBE_OPENER_WORDS, active_reply_context,
     bind_take_reply_context, card_opportunity_badge, cycle_stanley_format, matches_watchlist,
     original_post_rules_block, pick_stanley_format, post_age_secs, rank_posts_for_replies,
     recommend_three_formats, reply_opportunity_score, reply_rules_block, reply_window_multiplier,
-    sort_ids_for_replies, stanley_by_number, stanley_for_bucket, stanley_row_label,
+    sort_ids_for_replies, sort_ids_for_replies_boosted, stanley_by_number, stanley_for_bucket,
+    stanley_row_label,
 };
 pub use viral_hooks::{
     HookGuard, VIRAL_HOOKS, ViralHook, active_take_hook, bind_take_hook, bind_take_hook_for_post,

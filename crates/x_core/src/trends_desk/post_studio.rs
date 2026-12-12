@@ -246,8 +246,9 @@ pub fn studio_post_prompt(req: &StudioRequest) -> String {
         )
     };
 
+    let tone_lock = super::tone_lock::tone_rule_block(tone);
     format!(
-        "Craft original X posts in a {tone} voice.\n{}\n\nMethod: {}\n{rules}{tone_extra}\n{museum_rules}{output_contract}",
+        "Craft original X posts in a {tone} voice.\n{}\n\nMethod: {}\n{rules}{tone_extra}\n{tone_lock}{museum_rules}{output_contract}",
         context.join("\n"),
         method.label()
     )
@@ -283,8 +284,9 @@ pub fn studio_hooks_pack_prompt(req: &StudioRequest) -> String {
         !req.quote_url.trim().is_empty(),
         &hint,
     );
+    let tone_lock = super::tone_lock::tone_rule_block(tone);
     format!(
-        "Apply the Art of Packaging (3 opening hooks per idea) in a {tone} voice.\n{}\n\nMethod: {}\n{museum_rules}Write 3 distinct scroll-stopping X opening lines/short posts (1-3 crisp lines each, line 1 <= 12 words, <= {STUDIO_CHAR_LIMIT} characters each, ZERO hashtags unless explicitly requested, ZERO [x] or [bracketed] placeholders, ZERO fake numbers, and ZERO meta-prose, preamble, or questions). Make Hook 1 problem/curiosity/contrast, Hook 2 bold truth/saveable takeaway, Hook 3 relatable question or short under-15-word punch. Output ONLY the 3 hooks separated by a line containing only ---.",
+        "Apply the Art of Packaging (3 opening hooks per idea) in a {tone} voice.\n{}\n\nMethod: {}\n{tone_lock}{museum_rules}Write 3 distinct scroll-stopping X opening lines/short posts (1-3 crisp lines each, line 1 <= 12 words, <= {STUDIO_CHAR_LIMIT} characters each, ZERO hashtags unless explicitly requested, ZERO [x] or [bracketed] placeholders, ZERO fake numbers, and ZERO meta-prose, preamble, or questions). Make Hook 1 problem/curiosity/contrast, Hook 2 bold truth/saveable takeaway, Hook 3 relatable question or short under-15-word punch. Output ONLY the 3 hooks separated by a line containing only ---.",
         bits.join("\n"),
         method.label()
     )
@@ -320,8 +322,9 @@ pub fn studio_sharpen_with_request(req: &StudioRequest, draft: &str, is_thread: 
             "Sharpen this X post into 3 distinct improved variants (<= {STUDIO_CHAR_LIMIT} characters each): make line 1 pass the 0.25s scroll test (<= 12 words), raise Bookmark/Copy-link/Reply value, use crisp mobile whitespace, remove filler words and bait, {shared_guards}. Output ONLY the 3 refined variants separated by a line containing only ---."
         )
     };
+    let tone_lock = super::tone_lock::tone_rule_block(tone);
     format!(
-        "Voice: {tone}\nMethod: {}\n{context_block}{museum_rules}{rule}\n\nDraft:\n{}",
+        "Voice: {tone}\nMethod: {}\n{context_block}{tone_lock}{museum_rules}{rule}\n\nDraft:\n{}",
         method.label(),
         draft.trim()
     )
@@ -724,6 +727,49 @@ pub fn starter_content_map(focus: &str) -> ContentMap {
     super::dankoe::idea_library::starter_content_map(focus)
 }
 
+/// One Content Map idea picked for Write's Base idea field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdeaPick {
+    /// Position in the flattened shelf (topic, subtopic, idea order).
+    pub position: usize,
+    pub topic: String,
+    pub subtopic: String,
+    pub text: String,
+    /// How many unused ideas the shelf holds.
+    pub unused: usize,
+}
+
+/// The next idea that has not been drafted yet, after `after` in shelf order
+/// and wrapping once around; `start` is where the first pick begins, so a
+/// fresh session does not always open on the same idea. `None` when every
+/// idea is used or the shelf is empty.
+pub fn next_unused_idea(map: &ContentMap, after: Option<usize>, start: usize) -> Option<IdeaPick> {
+    let shelf: Vec<(&str, &str, &str)> = map
+        .topics
+        .iter()
+        .flat_map(|topic| {
+            topic.subtopics.iter().flat_map(move |sub| {
+                sub.ideas
+                    .iter()
+                    .filter(|idea| idea.draft_id.is_none() && !idea.text.trim().is_empty())
+                    .map(move |idea| (topic.name.as_str(), sub.name.as_str(), idea.text.as_str()))
+            })
+        })
+        .collect();
+    if shelf.is_empty() {
+        return None;
+    }
+    let position = after.map_or(start, |seen| seen + 1) % shelf.len();
+    let (topic, subtopic, text) = shelf[position];
+    Some(IdeaPick {
+        position,
+        topic: topic.to_string(),
+        subtopic: subtopic.to_string(),
+        text: text.trim().to_string(),
+        unused: shelf.len(),
+    })
+}
+
 /// The 2026 viral preflight: one number, one verdict, and the specific
 /// repairs. Deterministic — the same post always scores the same.
 pub struct Preflight {
@@ -886,6 +932,9 @@ mod tests {
         assert!(prompt.contains("ZERO invented metrics"));
         assert!(prompt.contains("ZERO hashtags"));
         assert!(prompt.contains("ZERO [x] or [bracketed] placeholders"));
+        // The chip is a promise: the prompt holds the draft to it.
+        assert!(prompt.contains("TONE LOCK (Spicy):"));
+        assert!(prompt.contains("no hedging"));
 
         let mut hooks_req = req.clone();
         hooks_req.quote_url = "https://x.com/user/status/99".into();
@@ -898,6 +947,7 @@ mod tests {
         assert!(hooks.contains("Hook 06"));
         assert!(hooks.contains("https://x.com/user/status/99"));
         assert!(hooks.contains("275"));
+        assert!(hooks.contains("TONE LOCK (Spicy):"));
 
         let sharpened = studio_sharpen_with_request(&hooks_req, "Draft body", false);
         assert!(sharpened.contains("AI agents"));
@@ -907,6 +957,14 @@ mod tests {
         assert!(sharpened.contains("https://x.com/user/status/99"));
         assert!(sharpened.contains("275"));
         assert!(sharpened.contains("ZERO hashtags"));
+        assert!(sharpened.contains("TONE LOCK (Spicy):"));
+
+        let mut funny = req.clone();
+        funny.tone = "Funny".into();
+        let funny_prompt = studio_post_prompt(&funny);
+        assert!(funny_prompt.contains("TONE LOCK (Funny):"));
+        assert!(funny_prompt.contains("punchline"));
+        assert!(!funny_prompt.contains("TONE LOCK (Spicy):"));
     }
 
     #[test]
@@ -1143,6 +1201,37 @@ mod tests {
         assert!(!starter.point_a.is_empty());
         assert!(!starter.point_b.is_empty());
         assert!(starter.topics.len() >= 2);
+    }
+
+    #[test]
+    fn next_idea_skips_drafted_ideas_and_wraps_around_the_shelf() {
+        use super::super::dankoe::{MapIdea, MapSubtopic, MapTopic};
+        let idea = |text: &str, drafted: bool| MapIdea {
+            text: text.into(),
+            draft_id: drafted.then(|| "d1".to_string()),
+        };
+        let map = ContentMap {
+            topics: vec![MapTopic {
+                name: "AI".into(),
+                subtopics: vec![MapSubtopic {
+                    name: "Agents".into(),
+                    ideas: vec![idea("one", false), idea("used", true), idea("three", false)],
+                }],
+            }],
+            ..ContentMap::default()
+        };
+        let first = next_unused_idea(&map, None, 0).unwrap();
+        assert_eq!((first.text.as_str(), first.unused), ("one", 2));
+        assert_eq!(
+            (first.topic.as_str(), first.subtopic.as_str()),
+            ("AI", "Agents")
+        );
+        let second = next_unused_idea(&map, Some(first.position), 0).unwrap();
+        assert_eq!(second.text, "three", "drafted ideas are skipped");
+        let wrapped = next_unused_idea(&map, Some(second.position), 0).unwrap();
+        assert_eq!(wrapped.text, "one");
+        assert_eq!(next_unused_idea(&map, None, 7).unwrap().text, "three");
+        assert!(next_unused_idea(&ContentMap::default(), None, 0).is_none());
     }
 
     /// "Starter map" is the whole idea library the user loads from. Three

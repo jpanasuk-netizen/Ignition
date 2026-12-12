@@ -176,14 +176,14 @@ jobs:
         run: |
           @"
           ## Windows matrix
-          Windows x64 Setup is the supported Windows package. It includes termy.exe, termy-cli.exe, and termy-xcli.exe. It does not include x.exe.
+          Windows x64 Setup is the supported Windows package. It includes termy.exe, ignition.exe, termy-cli.exe, and termy-xcli.exe, with libVLC 3.0.24 beside them. It does not include x.exe.
           Windows ARM64 Setup is not offered. Termy embeds only AMD64 libVLC (PE machine 0x8664). vlc-3.0.24-win64.zip is not staged for arm64. VideoLAN publishes vlc-3.0.24-winarm64.zip (sha256 f096226211f67f8e06e50cd0d6a948d842db128ff22a676dc1ca1cc6114baba5); that archive is not staged either. No arm64 Setup artifact is uploaded.
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8
 
       - name: Install Inno Setup
         run: choco install innosetup --version="$env:INNOSETUP_VERSION" --no-progress -y
 
-      - name: Build termy.exe, termy-cli.exe, and termy-xcli.exe
+      - name: Build termy.exe, ignition.exe, termy-cli.exe, and termy-xcli.exe
         shell: pwsh
         run: cargo build --release --target ${{ matrix.target }} -p termy -p termy_cli -p termy_x_cli
 

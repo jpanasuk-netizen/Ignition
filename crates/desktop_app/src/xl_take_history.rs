@@ -1,8 +1,12 @@
 //! Earlier takes from Funny / Smart / Spicy, shown under the pink box.
 
-use gpui_kit::{Context, IntoElement, ParentElement, SharedString, Styled, div, px, rgb};
+use gpui_kit::{
+    Context, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString, Styled,
+    div, px, rgb,
+};
 use termy_x::trends_desk::{
-    begin_tone_replace, take_should_be_archived, takes_for_card, unique_takes_by_text,
+    begin_tone_replace, drafting_take_line, same_tone, take_should_be_archived, takes_for_card,
+    unique_takes_by_text,
 };
 
 use crate::trends_desk::{TrendsDesk, button};
@@ -245,10 +249,88 @@ impl TrendsDesk {
             self.hook_picks_for = card_id;
             return;
         }
+        if termy_x::trends_desk::parse_format_picks_msg(&msg).is_some() {
+            // The format binding already happened in the drafting thread;
+            // the message is internal state, never user-facing text.
+            return;
+        }
         if msg.starts_with("Why it's popping:") {
             self.why_popping = msg.clone();
             self.why_popping_for = card_id;
         }
         self.action_note = msg;
+    }
+}
+
+impl TrendsDesk {
+    /// One tone chip in the pink box. The picked tone is filled and checked,
+    /// so the box always says which tone the take is (or will be) written in.
+    pub(crate) fn tone_chip(
+        &self,
+        label: &'static str,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let active = self
+            .popout
+            .as_ref()
+            .is_some_and(|pop| same_tone(&pop.tone, label));
+        let (bg, text) = if active {
+            (0xffe56a, 0x2a1020)
+        } else {
+            (0x2a1020, 0xffe56a)
+        };
+        div()
+            .id(SharedString::from(format!("desk-tone-{label}")))
+            .flex_shrink_0()
+            .min_h(px(36.0))
+            .px(px(12.0))
+            .py(px(8.0))
+            .rounded(px(8.0))
+            .border_1()
+            .border_color(rgb(0xffe56a))
+            .bg(rgb(bg))
+            .text_size(px(13.0))
+            .text_color(rgb(text))
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(0xffe56a)).text_color(rgb(0x2a1020)))
+            .child(if active {
+                format!("{label} ✓")
+            } else {
+                label.to_string()
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.switch_take_tone(label, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .into_any_element()
+    }
+
+    /// Draft the open card's take in `label`. A click while another tone is
+    /// drafting switches to the new one; the old run's late output is
+    /// dropped by epoch. The same tone mid-draft just keeps drafting.
+    pub(crate) fn switch_take_tone(&mut self, label: &str, cx: &mut Context<Self>) {
+        let same = self
+            .popout
+            .as_ref()
+            .is_some_and(|pop| same_tone(&pop.tone, label));
+        if self.take_generating {
+            if same {
+                self.action_note = drafting_take_line(label);
+                cx.notify();
+                return;
+            }
+            self.take_epoch = self.take_epoch.wrapping_add(1);
+            termy_x::trends_desk::halt_takes();
+            self.take_generating = false;
+            self.take_started = None;
+            self.stream_take.clear();
+        }
+        self.action_note = drafting_take_line(label);
+        self.set_pop_tone(label);
+        self.request_another_take(cx);
+        cx.notify();
     }
 }

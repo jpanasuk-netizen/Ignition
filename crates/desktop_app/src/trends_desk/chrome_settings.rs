@@ -56,6 +56,25 @@ impl TrendsDesk {
                 "Runs through the CLI already installed on this machine. cmcd is Command Code and is the default.",
             ))
             .child(section_hint(&format!("Local model backend: {}", self.hermes_pill)))
+            // ── video & photos ────────────────────────────────────────────
+            .child(section_title("VIDEO & PHOTOS"))
+            .child(button(
+                "desk-check-video",
+                "Check video engine",
+                false,
+                cx.listener(|this, _, _, cx| this.check_video_engine(cx)),
+            ))
+            .children((!self.media.engine_line.is_empty()).then(|| {
+                let ready = self.media.engine_line.starts_with("Video ready");
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(if ready { AC_OK } else { AC_GOLD }))
+                    .whitespace_normal()
+                    .child(self.media.engine_line.clone())
+            }))
+            .child(section_hint(
+                "Photos open inside Ignition. Videos play inside the window with VLC 3's 64-bit engine: a vlc folder beside ignition.exe if there is one, otherwise your installed VLC (C:\\Program Files\\VideoLAN\\VLC).",
+            ))
             // ── MCP server ────────────────────────────────────────────────
             .child(section_title("MCP SERVER"))
             .child(

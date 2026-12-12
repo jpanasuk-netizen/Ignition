@@ -8,10 +8,11 @@ use gpui_kit::{
 use termy_x::draft_edit::ReplyEditor;
 use termy_x::trends_desk::{
     ATTENTION_SOURCE, DraftSurface, FormatBucket, HOOK_FRAMES, PRE_POST_QUESTIONS, PostMethod,
-    SOURCE_LABEL, STANLEY_REF_LABEL, StudioQuality, VIDEO_NOTES, analyze_post_quality,
-    attention_cues, cues_covered, cycle_hook_id, cycle_stanley_format, guardrail_flags, hook_by_id,
-    hook_row_label, like_gap_line, looks_like_video, presentation_read, repetition_note,
-    signal_rows, stanley_by_number, stanley_row_label,
+    SOURCE_LABEL, STANLEY_REF_LABEL, STUDIO_TONES, StudioQuality, VIDEO_NOTES,
+    analyze_post_quality, attention_cues, cues_covered, cycle_hook_id, cycle_stanley_format,
+    guardrail_flags, hook_by_id, hook_row_label, like_gap_line, looks_like_video,
+    presentation_read, repetition_note, same_tone, signal_rows, stanley_by_number,
+    stanley_row_label, tone_lock_line, tone_name, tone_read,
 };
 
 use super::super::{Field, button};
@@ -41,20 +42,62 @@ impl super::super::TrendsDesk {
             ));
         }
 
-        let mut tone_row = div().flex().flex_wrap().items_center().gap(px(6.0));
-        for tone in ["Smart", "Spicy", "Funny", "Question", "Supportive"] {
-            let active = s.tone.eq_ignore_ascii_case(tone);
+        // The tone is part of the main loop, not folded away: the chip shows
+        // a check, the line under it says what the draft is held to.
+        let tone = tone_name(&s.tone);
+        let mut tone_row = div().flex().flex_wrap().items_center().gap(px(6.0)).child(
+            div()
+                .text_size(px(12.0))
+                .text_color(rgb(TX_MUTED))
+                .child("Tone:"),
+        );
+        for chip in STUDIO_TONES {
+            let active = same_tone(&s.tone, chip);
             tone_row = tone_row.child(button(
-                SharedString::from(format!("studio-tone-{tone}")),
-                tone,
+                SharedString::from(format!("studio-tone-{chip}")),
+                if active {
+                    format!("{chip} ✓")
+                } else {
+                    chip.to_string()
+                },
                 active,
                 cx.listener(move |this, _, _, cx| {
-                    this.studio.tone = tone.into();
+                    this.studio.tone = chip.into();
                     cx.notify();
                 }),
             ));
         }
-        tone_row = tone_row
+        let stale_variants = s.variants.len() > 1
+            && !s.variants_tone.is_empty()
+            && !same_tone(&s.variants_tone, &s.tone);
+        let tone_block = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(tone_row)
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(AC_GOLD))
+                    .whitespace_normal()
+                    .child(tone_lock_line(tone)),
+            )
+            .children(stale_variants.then(|| {
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(TX_SECONDARY))
+                    .whitespace_normal()
+                    .child(format!(
+                        "The angles below are {}. Press Draft for {tone} ones.",
+                        tone_name(&s.variants_tone)
+                    ))
+            }));
+
+        let hook_row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.0))
             .child(button(
                 "studio-hook-prev",
                 "‹",
@@ -123,11 +166,11 @@ impl super::super::TrendsDesk {
             .child(button(
                 "studio-gen-angles",
                 if s.generating {
-                    "Drafting…"
+                    format!("Drafting {}…", tone_name(&s.drafting_tone))
                 } else if s.method.is_thread() {
-                    "Draft Thread"
+                    format!("Draft {tone} Thread")
                 } else {
-                    "Draft 3 Angles"
+                    format!("Draft 3 {tone} Angles")
                 },
                 true,
                 cx.listener(|this, _, _, cx| {
@@ -136,7 +179,7 @@ impl super::super::TrendsDesk {
             ))
             .child(button(
                 "studio-gen-hooks",
-                "3 Hooks Only",
+                format!("3 {tone} Hooks"),
                 false,
                 cx.listener(|this, _, _, cx| {
                     this.studio_generate(StudioGenMode::Hooks, cx);
@@ -167,6 +210,7 @@ impl super::super::TrendsDesk {
                 cx.listener(|this, _, _, cx| {
                     this.studio.editor = ReplyEditor::new("");
                     this.studio.variants.clear();
+                    this.studio.variants_tone.clear();
                     this.studio.media.clear();
                     this.studio.quote_url.clear();
                     this.studio.confirm_publish = false;
@@ -213,12 +257,19 @@ impl super::super::TrendsDesk {
                 )
             }));
 
+        // Each tab names the tone it was written in and checks it: "Spicy 2 ✓".
         let mut variant_bar = div().flex().flex_wrap().gap(px(6.0));
         if s.variants.len() > 1 {
-            for (idx, _v) in s.variants.iter().enumerate() {
+            for (idx, variant) in s.variants.iter().enumerate() {
+                let label = if s.variants_tone.is_empty() {
+                    format!("Angle {}", idx + 1)
+                } else {
+                    let mark = tone_read(variant, &s.variants_tone).map_or("", |read| read.mark());
+                    format!("{} {}{mark}", tone_name(&s.variants_tone), idx + 1)
+                };
                 variant_bar = variant_bar.child(button(
                     SharedString::from(format!("studio-var-{idx}")),
-                    format!("Angle {}", idx + 1),
+                    label,
                     s.active_variant == idx,
                     cx.listener(move |this, _, _, cx| {
                         if let Some(chosen) = this.studio.variants.get(idx).cloned() {
@@ -248,7 +299,7 @@ impl super::super::TrendsDesk {
                 div()
                     .text_size(px(14.0))
                     .text_color(rgb(TX_MUTED))
-                    .child("Click here to write your X post, or press 'Draft 3 Angles' above…")
+                    .child("Click here to write your X post, or press Draft above…")
                     .into_any_element()
             } else {
                 self.studio_body_canvas(&s.editor.text, &caret, cx)
@@ -350,6 +401,14 @@ impl super::super::TrendsDesk {
                                 .child(count_line),
                         ),
                 )
+                .children(tone_read(&s.editor.text, &s.tone).map(|read| {
+                    div()
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(if read.landed() { AC_OK } else { AC_GOLD }))
+                        .whitespace_normal()
+                        .child(read.line())
+                }))
                 .child(
                     div()
                         .text_size(px(12.0))
@@ -710,9 +769,30 @@ impl super::super::TrendsDesk {
                     .text_color(rgb(TX_SECONDARY))
                     .whitespace_normal()
                     .child(
-                        "Type your post below, or press Draft and it writes for you — straight away, no setup needed.",
+                        "Give it a base idea and a tone, press Draft (or Enter in the idea), then pick the angle you like. Or type the post yourself.",
                     ),
             )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(self.field_chip(
+                        "studio-idea",
+                        "Base idea",
+                        &s.idea,
+                        Field::StudioIdea,
+                        cx,
+                    ))
+                    .child(button(
+                        "studio-next-idea",
+                        "Next idea ›",
+                        false,
+                        cx.listener(|this, _, _, cx| this.studio_next_idea(cx)),
+                    )),
+            )
+            .child(tone_block)
             .children((!s.status.is_empty() || s.publishing).then(|| {
                 // While a publish runs the status line is live: seconds tick
                 // up and the message escalates, so a 60-second send never
@@ -770,7 +850,7 @@ impl super::super::TrendsDesk {
                 if s.show_options {
                     "Hide options"
                 } else {
-                    "More options — goal, idea, method, tone, hook"
+                    "More options — topic, notes, quote, method, hook"
                 },
                 s.show_options,
                 cx.listener(|this, _, _, cx| {
@@ -790,7 +870,7 @@ impl super::super::TrendsDesk {
                                     .text_size(px(13.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(TX_PRIMARY))
-                                    .child("Idea & angle"),
+                                    .child("Topic, notes & quote"),
                             )
                             .child(
                                 div()
@@ -802,13 +882,6 @@ impl super::super::TrendsDesk {
                                         "Topic",
                                         &s.topic,
                                         Field::StudioTopic,
-                                        cx,
-                                    ))
-                                    .child(self.field_chip(
-                                        "studio-idea",
-                                        "Core idea",
-                                        &s.idea,
-                                        Field::StudioIdea,
                                         cx,
                                     ))
                                     .child(self.field_chip(
@@ -894,7 +967,7 @@ impl super::super::TrendsDesk {
                                     .whitespace_normal()
                                     .child(s.method.short_help().to_string()),
                             )
-                            .child(tone_row)
+                            .child(hook_row)
                             .child(bucket_row)
                             .child(
                                 div()

@@ -125,7 +125,17 @@ impl TrendsDesk {
                 .iter()
                 .map(|account| account.handle.clone())
                 .collect();
-            let order = termy_x::trends_desk::sort_ids_for_replies(&rows, Self::now_unix(), &watch);
+            // A post taking off right now floats up; one that peaked sinks.
+            let order = termy_x::trends_desk::sort_ids_for_replies_boosted(
+                &rows,
+                Self::now_unix(),
+                &watch,
+                |id| {
+                    self.breakouts
+                        .get(id)
+                        .map_or(1.0, termy_x::trends_desk::Breakout::rank_boost)
+                },
+            );
             rows.sort_by_key(|post| {
                 order
                     .iter()
@@ -525,6 +535,26 @@ impl TrendsDesk {
             self.start_run(std::slice::from_ref(&id), cx);
         }
     }
+    /// True while the Termy X area list or one of its areas is on screen.
+    pub(crate) fn termy_board_open(&self) -> bool {
+        matches!(self.board.as_str(), "termy" | "xpanel")
+    }
+
+    /// The Termy X areas (Timeline, Search, Trends, Compose, TermyXL, Follow,
+    /// Receipts), one click from every tab instead of only from the palette.
+    pub(crate) fn open_termy_areas(&mut self, cx: &mut Context<Self>) {
+        self.nav(termy_x::trends_desk::Nav::Columns, cx);
+        self.board = "termy".into();
+        cx.notify();
+    }
+
+    /// Leave the Termy X areas for the subject's cards.
+    pub(crate) fn close_termy_board(&mut self) {
+        if self.termy_board_open() {
+            self.board = "subject".into();
+        }
+    }
+
     pub(crate) fn open_x_section(
         &mut self,
         section: crate::x_panel::XSection,
@@ -607,7 +637,9 @@ impl TrendsDesk {
         } else {
             "OpenCLI"
         };
-        let sort_icon = if column.topic.sort == "popular" {
+        let sort_icon = if column.topic.sort == termy_x::trends_desk::HIDDEN20_SORT {
+            "Hidden 20m"
+        } else if column.topic.sort == "popular" {
             "Top"
         } else {
             "Newest"
@@ -850,12 +882,18 @@ fn sort_toggle(
     current_sort: &str,
     cx: &mut Context<TrendsDesk>,
 ) -> gpui_kit::AnyElement {
+    // Top (popular) -> Newest -> Hidden 20m -> Top. Hidden 20m is only
+    // reachable from here; the Viral nav button never sets it.
     let next_sort = if current_sort == "popular" {
         "newest"
+    } else if current_sort == "newest" {
+        termy_x::trends_desk::HIDDEN20_SORT
     } else {
         "popular"
     };
-    let label = if current_sort == "popular" {
+    let label = if current_sort == termy_x::trends_desk::HIDDEN20_SORT {
+        "Hidden 20m"
+    } else if current_sort == "popular" {
         "Top"
     } else {
         "Newest"
@@ -875,7 +913,9 @@ fn sort_toggle(
                 } else {
                     "OpenCLI"
                 };
-                let sort_label = if column.topic.sort == "popular" {
+                let sort_label = if column.topic.sort == termy_x::trends_desk::HIDDEN20_SORT {
+                    "Hidden 20m"
+                } else if column.topic.sort == "popular" {
                     "Top"
                 } else {
                     "Newest"

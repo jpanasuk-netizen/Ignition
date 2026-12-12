@@ -89,7 +89,7 @@ impl OpenCliDesk {
         Self {
             bin: config.opencli_bin.clone(),
             runner,
-            hermes_dir: hermes_dir_from_env(),
+            hermes_dir: hermes_dir_from_env().or_else(hermes_dir_fallback),
         }
     }
 
@@ -234,6 +234,9 @@ impl OpenCliDesk {
         }
         let sort = if topic.sort == "popular" {
             crate::reply_guy::Sort::Popular
+        } else if topic.sort == HIDDEN20_SORT {
+            // Fresh seed for the local 20-minute filter; ranking is local.
+            crate::reply_guy::Sort::Newest
         } else {
             crate::reply_guy::Sort::Newest
         };
@@ -476,11 +479,25 @@ pub fn search_args(query: &str, limit: usize) -> Vec<String> {
     search_args_for(query, limit, "popular")
 }
 
+/// Sort value for the hidden 20-minute view: the most engaged posts from
+/// the last 20 minutes. It is deliberately not selectable from the Viral
+/// button; it is reached only from the per-column sort toggle.
+pub const HIDDEN20_SORT: &str = "hidden20";
+
+/// The window, in seconds, for the hidden 20-minute view.
+pub const HIDDEN20_WINDOW_SECS: i64 = 20 * 60;
+
 /// Same OpenCLI search the desk already uses. `popular` asks for Top posts;
-/// `newest` asks for Latest. The query and flags are otherwise unchanged.
+/// `newest` and `hidden20` ask for Live (the 20-minute filter and ranking
+/// happen locally, and Live keeps fresh posts from ageing out of the limit
+/// before the filter sees them). The query and flags are otherwise unchanged.
 pub fn search_args_for(query: &str, limit: usize, sort: &str) -> Vec<String> {
     let query = argv_text(query);
-    let product = if sort == "newest" { "latest" } else { "top" };
+    let product = if sort == "newest" || sort == HIDDEN20_SORT {
+        "live"
+    } else {
+        "top"
+    };
     vec![
         "twitter".into(),
         "search".into(),
@@ -495,6 +512,9 @@ pub fn search_args_for(query: &str, limit: usize, sort: &str) -> Vec<String> {
 }
 
 fn rank_topic_posts(posts: Vec<SourcePost>, topic: &Topic, cap: Option<usize>) -> Vec<SourcePost> {
+    if topic.sort == HIDDEN20_SORT {
+        return rank_hidden20(posts, cap);
+    }
     if topic.sort == "popular" && posts.iter().any(|post| post.created_at.is_some()) {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -504,6 +524,36 @@ fn rank_topic_posts(posts: Vec<SourcePost>, topic: &Topic, cap: Option<usize>) -
     super::rank_fetched_posts(posts, &topic.sort, cap, |post| {
         super::engagement_score(post.likes, post.reposts, post.replies)
     })
+}
+
+/// Hidden 20-minute view: keep only posts at most 20 minutes old, then order
+/// by engagement (likes + 2*reposts + replies). Posts whose timestamp does
+/// not parse are dropped rather than guessed at, matching the desk rule
+/// that a post with no readable time is not shown as fresh.
+fn rank_hidden20(posts: Vec<SourcePost>, cap: Option<usize>) -> Vec<SourcePost> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    filter_hidden20(posts, now, cap)
+}
+
+fn filter_hidden20(posts: Vec<SourcePost>, now_unix: i64, cap: Option<usize>) -> Vec<SourcePost> {
+    let mut fresh: Vec<SourcePost> = posts
+        .into_iter()
+        .filter(|post| {
+            super::viral_formats::post_age_secs(post, now_unix)
+                .is_some_and(|age| age <= HIDDEN20_WINDOW_SECS)
+        })
+        .collect();
+    fresh.sort_by(|a, b| {
+        let sa = super::engagement_score(a.likes, a.reposts, a.replies);
+        let sb = super::engagement_score(b.likes, b.reposts, b.replies);
+        sb.cmp(&sa)
+    });
+    if let Some(limit) = cap {
+        fresh.truncate(limit);
+    }
+    fresh
 }
 
 /// The row in a parsed thread that is our own post, by URL.
@@ -575,6 +625,26 @@ fn hermes_dir_from_env() -> Option<PathBuf> {
     let raw = std::env::var("OPENCLI_HERMES_NODE_DIR").ok()?;
     let dir = PathBuf::from(raw.trim());
     hermes_ready(&dir).then_some(dir)
+}
+
+/// The Hermes node install ships the OpenCLI the desk is built against.
+/// When the env var is not set (double-clicked exe, Start Menu), fall back
+/// to the standard install location so OpenCLI detection does not depend
+/// on how the app was launched. `hermes_ready` still validates the layout.
+fn hermes_dir_fallback() -> Option<PathBuf> {
+    if cfg!(windows) {
+        let dir = dirs_hermes_node();
+        hermes_ready(&dir).then_some(dir)
+    } else {
+        None
+    }
+}
+
+fn dirs_hermes_node() -> PathBuf {
+    std::env::var("LOCALAPPDATA").map_or_else(
+        |_| PathBuf::from("hermes").join("node"),
+        |base| PathBuf::from(base).join("hermes").join("node"),
+    )
 }
 
 fn hermes_ready(dir: &Path) -> bool {
@@ -886,6 +956,47 @@ mod tests {
         ])
     }
 
+    fn post_at(id: &str, created_at: &str, likes: u64) -> SourcePost {
+        SourcePost {
+            id: id.to_string(),
+            author: "example_user".to_string(),
+            text: "fixture".to_string(),
+            created_at: Some(created_at.to_string()),
+            url: format!("https://x.com/example_user/status/{id}"),
+            source_url: format!("https://x.com/example_user/status/{id}"),
+            likes,
+            reposts: 0,
+            views: 0,
+            replies: 0,
+            author_name: "Example User".to_string(),
+            media: Vec::new(),
+            media_items: Vec::new(),
+            quoted: None,
+            verified: false,
+            lang: String::new(),
+            in_reply_to: None,
+            reposted_by: None,
+        }
+    }
+
+    #[test]
+    fn hidden20_keeps_only_the_last_twenty_minutes_ranked_by_engagement() {
+        // `post_age_secs` parses ISO/Twitter stamps; bare epoch strings parse
+        // as i64 too, but relative offsets need real clock stamps. Use the
+        // closed-form `filter_hidden20` core with an explicit `now`.
+        let posts = vec![
+            post_at("old-huge", "1699996400", 9999),
+            post_at("fresh-small", "1699999700", 5),
+            post_at("fresh-big", "1699999400", 500),
+            post_at("edge", "1699998800", 100),
+            post_at("just-out", "1699998799", 10000),
+            post_at("no-time", "not a timestamp", 10000),
+        ];
+        let ranked = filter_hidden20(posts, 1_700_000_000, None);
+        let ids: Vec<&str> = ranked.iter().map(|post| post.id.as_str()).collect();
+        assert_eq!(ids, vec!["fresh-big", "edge", "fresh-small"]);
+    }
+
     /// The parent thread shows our reply: fetch_post_metrics returns it with
     /// the thread's real counts, without shelling out anywhere unexpected.
     #[test]
@@ -1079,10 +1190,11 @@ mod tests {
         let top = search_args_for("ai", 20, "popular");
         let latest = search_args_for("ai", 20, "newest");
         assert!(top.windows(2).any(|pair| pair == ["--product", "top"]));
+        assert!(latest.windows(2).any(|pair| pair == ["--product", "live"]));
+        let hidden = search_args_for("ai", 20, HIDDEN20_SORT);
         assert!(
-            latest
-                .windows(2)
-                .any(|pair| pair == ["--product", "latest"])
+            hidden.windows(2).any(|pair| pair == ["--product", "live"]),
+            "hidden20 seeds from Live so fresh posts survive the local filter"
         );
     }
 

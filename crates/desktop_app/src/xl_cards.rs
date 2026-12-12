@@ -283,6 +283,21 @@ impl TrendsDesk {
                     .text_color(rgb(0xffd60a))
                     .child(heat)
             }))
+            .children(self.breakouts.get(&post.id).and_then(|reading| {
+                let color = if reading.is_breakout() {
+                    0xff9f0a
+                } else {
+                    0x8e8e93
+                };
+                reading.badge().map(|badge| {
+                    div()
+                        .text_size(px(12.0))
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .text_color(rgb(color))
+                        .whitespace_normal()
+                        .child(badge)
+                })
+            }))
             .children(self.opportunity_for(post).map(|opp| {
                 div()
                     .text_size(px(11.0))

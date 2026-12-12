@@ -174,10 +174,13 @@ impl TrendsDesk {
                         div()
                             .text_size(px(12.0))
                             .text_color(rgb(TX_SECONDARY))
-                            .child(if self.settings.reply_as.trim().is_empty() {
-                                "Plan. Draft. Post.".to_string()
-                            } else {
-                                format!("Posting as {}", self.settings.reply_as.trim())
+                            .child({
+                                let handle = self.settings.reply_as.trim().trim_start_matches('@');
+                                if handle.is_empty() || handle.eq_ignore_ascii_case("YourHandle") {
+                                    "Plan. Draft. Post.".to_string()
+                                } else {
+                                    format!("Posting as @{handle}")
+                                }
                             }),
                     )
                     .child(
@@ -316,6 +319,9 @@ impl TrendsDesk {
 
     pub(crate) fn nav_bar(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let current = self.surface;
+        // The Termy X areas render on the Reply Feed surface; the nav says
+        // which of the two is on screen.
+        let termy_open = current == Surface::Columns && self.termy_board_open();
         div()
             .flex()
             .flex_wrap()
@@ -329,12 +335,14 @@ impl TrendsDesk {
                 cx,
                 Nav::Ignition,
             ))
-            .child(nav_button(
+            .child(button(
                 "desk-nav-columns",
                 "Reply Feed",
-                current == Surface::Columns,
-                cx,
-                Nav::Columns,
+                current == Surface::Columns && !termy_open,
+                cx.listener(|this, _, _, cx| {
+                    this.close_termy_board();
+                    this.nav(Nav::Columns, cx);
+                }),
             ))
             .child(nav_button(
                 "desk-nav-studio",
@@ -384,6 +392,19 @@ impl TrendsDesk {
                 current == Surface::Operator,
                 cx,
                 Nav::Operator,
+            ))
+            .child(nav_button(
+                "desk-nav-scanner",
+                "Scanner",
+                current == Surface::Scanner,
+                cx,
+                Nav::Scanner,
+            ))
+            .child(button(
+                "desk-nav-termy",
+                "Termy",
+                termy_open,
+                cx.listener(|this, _, _, cx| this.open_termy_areas(cx)),
             ))
             .child(nav_button(
                 "desk-nav-settings",
