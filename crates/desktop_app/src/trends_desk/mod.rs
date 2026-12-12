@@ -1245,6 +1245,12 @@ impl TrendsDesk {
             self.field = None;
             return;
         }
+        if key == "enter" && self.field == Some(Field::StudioIdea) {
+            // Type the base idea, press Enter, get the angles.
+            self.field = None;
+            self.studio_generate(xl_post_studio::StudioGenMode::Angles, cx);
+            return;
+        }
         if key == "enter" && self.field == Some(Field::OperatorLine) {
             self.flush_operator_if_dirty();
             self.field = None;

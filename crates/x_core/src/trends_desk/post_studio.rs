@@ -246,8 +246,9 @@ pub fn studio_post_prompt(req: &StudioRequest) -> String {
         )
     };
 
+    let tone_lock = super::tone_lock::tone_rule_block(tone);
     format!(
-        "Craft original X posts in a {tone} voice.\n{}\n\nMethod: {}\n{rules}{tone_extra}\n{museum_rules}{output_contract}",
+        "Craft original X posts in a {tone} voice.\n{}\n\nMethod: {}\n{rules}{tone_extra}\n{tone_lock}{museum_rules}{output_contract}",
         context.join("\n"),
         method.label()
     )
@@ -283,8 +284,9 @@ pub fn studio_hooks_pack_prompt(req: &StudioRequest) -> String {
         !req.quote_url.trim().is_empty(),
         &hint,
     );
+    let tone_lock = super::tone_lock::tone_rule_block(tone);
     format!(
-        "Apply the Art of Packaging (3 opening hooks per idea) in a {tone} voice.\n{}\n\nMethod: {}\n{museum_rules}Write 3 distinct scroll-stopping X opening lines/short posts (1-3 crisp lines each, line 1 <= 12 words, <= {STUDIO_CHAR_LIMIT} characters each, ZERO hashtags unless explicitly requested, ZERO [x] or [bracketed] placeholders, ZERO fake numbers, and ZERO meta-prose, preamble, or questions). Make Hook 1 problem/curiosity/contrast, Hook 2 bold truth/saveable takeaway, Hook 3 relatable question or short under-15-word punch. Output ONLY the 3 hooks separated by a line containing only ---.",
+        "Apply the Art of Packaging (3 opening hooks per idea) in a {tone} voice.\n{}\n\nMethod: {}\n{tone_lock}{museum_rules}Write 3 distinct scroll-stopping X opening lines/short posts (1-3 crisp lines each, line 1 <= 12 words, <= {STUDIO_CHAR_LIMIT} characters each, ZERO hashtags unless explicitly requested, ZERO [x] or [bracketed] placeholders, ZERO fake numbers, and ZERO meta-prose, preamble, or questions). Make Hook 1 problem/curiosity/contrast, Hook 2 bold truth/saveable takeaway, Hook 3 relatable question or short under-15-word punch. Output ONLY the 3 hooks separated by a line containing only ---.",
         bits.join("\n"),
         method.label()
     )
@@ -320,8 +322,9 @@ pub fn studio_sharpen_with_request(req: &StudioRequest, draft: &str, is_thread: 
             "Sharpen this X post into 3 distinct improved variants (<= {STUDIO_CHAR_LIMIT} characters each): make line 1 pass the 0.25s scroll test (<= 12 words), raise Bookmark/Copy-link/Reply value, use crisp mobile whitespace, remove filler words and bait, {shared_guards}. Output ONLY the 3 refined variants separated by a line containing only ---."
         )
     };
+    let tone_lock = super::tone_lock::tone_rule_block(tone);
     format!(
-        "Voice: {tone}\nMethod: {}\n{context_block}{museum_rules}{rule}\n\nDraft:\n{}",
+        "Voice: {tone}\nMethod: {}\n{context_block}{tone_lock}{museum_rules}{rule}\n\nDraft:\n{}",
         method.label(),
         draft.trim()
     )
@@ -886,6 +889,9 @@ mod tests {
         assert!(prompt.contains("ZERO invented metrics"));
         assert!(prompt.contains("ZERO hashtags"));
         assert!(prompt.contains("ZERO [x] or [bracketed] placeholders"));
+        // The chip is a promise: the prompt holds the draft to it.
+        assert!(prompt.contains("TONE LOCK (Spicy):"));
+        assert!(prompt.contains("no hedging"));
 
         let mut hooks_req = req.clone();
         hooks_req.quote_url = "https://x.com/user/status/99".into();
@@ -898,6 +904,7 @@ mod tests {
         assert!(hooks.contains("Hook 06"));
         assert!(hooks.contains("https://x.com/user/status/99"));
         assert!(hooks.contains("275"));
+        assert!(hooks.contains("TONE LOCK (Spicy):"));
 
         let sharpened = studio_sharpen_with_request(&hooks_req, "Draft body", false);
         assert!(sharpened.contains("AI agents"));
@@ -907,6 +914,14 @@ mod tests {
         assert!(sharpened.contains("https://x.com/user/status/99"));
         assert!(sharpened.contains("275"));
         assert!(sharpened.contains("ZERO hashtags"));
+        assert!(sharpened.contains("TONE LOCK (Spicy):"));
+
+        let mut funny = req.clone();
+        funny.tone = "Funny".into();
+        let funny_prompt = studio_post_prompt(&funny);
+        assert!(funny_prompt.contains("TONE LOCK (Funny):"));
+        assert!(funny_prompt.contains("punchline"));
+        assert!(!funny_prompt.contains("TONE LOCK (Spicy):"));
     }
 
     #[test]

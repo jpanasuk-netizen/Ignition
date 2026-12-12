@@ -55,6 +55,35 @@ pub(crate) fn draft_source(
     )
 }
 
+/// How many drafts read in the tone they were written for: the second half
+/// of the landing status, so "3 Spicy angles ready" is also confirmed.
+pub(crate) fn tone_tally(texts: &[String], tone: &str) -> String {
+    let name = termy_x::trends_desk::tone_name(tone);
+    let total = texts.len();
+    let landed = texts
+        .iter()
+        .filter(|text| {
+            termy_x::trends_desk::tone_read(text, tone).is_some_and(|read| read.landed())
+        })
+        .count();
+    match (total, landed) {
+        (0, _) => String::new(),
+        (1, 1) => format!("it reads {name} ✓."),
+        (1, _) => format!("it does not read clearly {name} yet — press Draft again or Punchier."),
+        (_, 0) => format!("none read clearly {name} yet — press Draft again or Punchier."),
+        _ if landed == total => format!("all {total} read {name} ✓."),
+        _ => format!("{landed} of {total} read {name} ✓."),
+    }
+}
+
+/// For a one-text rewrite: ", reads Spicy ✓" when it does, nothing when not.
+pub(crate) fn tone_kept_note(text: &str, tone: &str) -> String {
+    match termy_x::trends_desk::tone_read(text, tone) {
+        Some(read) if read.landed() => format!(", reads {} ✓", read.tone),
+        _ => String::new(),
+    }
+}
+
 /// What the status line says while a publish runs. OpenCLI drives Chrome and
 /// can honestly take up to three minutes; a frozen "Publishing…" reads as
 /// broken, so the line escalates with elapsed time and what to check.
@@ -147,6 +176,26 @@ mod tests {
             late.contains("Chrome") && late.contains("3 minutes"),
             "the long wait names the thing to check: {late}"
         );
+    }
+
+    /// The landing status confirms the tone with a count, never a guess.
+    #[test]
+    fn landing_status_counts_drafts_that_read_in_tone() {
+        let spicy = vec![
+            "Most advice is wrong. Ship less.".to_string(),
+            "I think maybe routines help.".to_string(),
+            "Stop planning. Start shipping.".to_string(),
+        ];
+        assert_eq!(tone_tally(&spicy, "Spicy"), "2 of 3 read Spicy ✓.");
+        let both = vec![spicy[0].clone(), spicy[2].clone()];
+        assert_eq!(tone_tally(&both, "spicy"), "all 2 read Spicy ✓.");
+        assert!(tone_tally(&[spicy[1].clone()], "Spicy").contains("does not read clearly Spicy"));
+        assert!(tone_tally(&[], "Spicy").is_empty());
+        assert_eq!(
+            tone_kept_note("Stop writing long prompts.", "Spicy"),
+            ", reads Spicy ✓"
+        );
+        assert!(tone_kept_note("A calm walk helps.", "Spicy").is_empty());
     }
 
     /// X refuses repeat text without saying much. The hint rides along with

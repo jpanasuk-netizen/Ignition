@@ -39,6 +39,7 @@ mod store;
 mod take_hist;
 mod take_steer;
 mod takes;
+pub mod tone_lock;
 pub mod viral_formats;
 mod viral_hooks;
 mod viral_operator;
@@ -191,6 +192,10 @@ pub use takes::{
     provider_kind, provider_label, provider_model, resume_takes, retain_grok_jobs, run_take_chain,
     run_take_chain_with, settle_variants, specific_transport_error, take_chain_order, take_spawns,
     takes_halted, verify_status, with_grok_stub,
+};
+pub use tone_lock::{
+    STUDIO_TONES, ToneRead, ToneSignal, drafting_take_line, post_tone_contract, same_tone,
+    tone_lock_line, tone_name, tone_promise, tone_read, tone_rule_block,
 };
 pub use viral_formats::{
     FormatBucket, MixTarget, PASCIO_MIX, ReplyContextGuard, ReplyWindowInfo, STANLEY_FORMATS,

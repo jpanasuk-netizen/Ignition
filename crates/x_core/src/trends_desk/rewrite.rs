@@ -68,8 +68,16 @@ pub fn rewrite_prompt(kind: RewriteKind, draft: &str, tone: &str, niche: &str) -
     } else {
         niche.trim()
     };
+    // De-slop and the thread/long-form reshapes keep whatever tone is there;
+    // the rewrites that change the wording are held to the picked tone.
+    let tone_lock = match kind {
+        RewriteKind::Punchier | RewriteKind::SparkReplies => {
+            format!("\n\n{}", super::tone_lock::tone_rule_block(tone).trim_end())
+        }
+        _ => String::new(),
+    };
     format!(
-        "You are rewriting an X post for an account in the {niche} space. Tone: {tone}.\n\n{}\n\nRules: reply with the rewritten text ONLY. No preamble, no options, no explanations, no markdown, no hashtags, no [bracketed] placeholders, no quotes around the text. X posts are plain text.\n\nDraft:\n{draft}",
+        "You are rewriting an X post for an account in the {niche} space. Tone: {tone}.\n\n{}{tone_lock}\n\nRules: reply with the rewritten text ONLY. No preamble, no options, no explanations, no markdown, no hashtags, no [bracketed] placeholders, no quotes around the text. X posts are plain text.\n\nDraft:\n{draft}",
         instruction(kind)
     )
 }
@@ -155,6 +163,24 @@ mod tests {
             long.contains("---"),
             "thread merge prompt mentions the breaks"
         );
+    }
+
+    #[test]
+    fn wording_rewrites_keep_the_picked_tone_and_reshapes_do_not_add_one() {
+        let punch = rewrite_prompt(RewriteKind::Punchier, "d", "Funny", "AI");
+        assert!(punch.contains("TONE LOCK (Funny):"));
+        let spark = rewrite_prompt(RewriteKind::SparkReplies, "d", "Spicy", "AI");
+        assert!(spark.contains("TONE LOCK (Spicy):"));
+        for kind in [
+            RewriteKind::DeSlop,
+            RewriteKind::ThreadToLong,
+            RewriteKind::LongToThread,
+        ] {
+            assert!(
+                !rewrite_prompt(kind, "d", "Funny", "AI").contains("TONE LOCK"),
+                "{kind:?} reshapes; it must not force a new tone"
+            );
+        }
     }
 
     #[test]

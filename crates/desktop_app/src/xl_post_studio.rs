@@ -17,6 +17,7 @@ use termy_x::trends_desk::{
 use super::design::*;
 use super::xl_studio_text::{
     draft_source, publish_failure_hint, publish_status_line, studio_clip, studio_motion,
+    tone_kept_note, tone_tally,
 };
 use super::{Field, TrendsDesk};
 
@@ -55,6 +56,34 @@ impl StudioGenMode {
     pub(crate) fn needs_body(self) -> bool {
         self == Self::Sharpen || self.rewrite_kind().is_some()
     }
+
+    /// What this run produces, named with the tone it is held to, so the
+    /// button and the status line confirm the pick before anything runs.
+    pub(crate) fn job_label(self, tone: &str, thread: bool) -> String {
+        let tone = termy_x::trends_desk::tone_name(tone);
+        match self {
+            Self::Angles if thread => format!("a {tone} thread"),
+            Self::Angles => format!("3 {tone} angles"),
+            Self::Hooks => format!("3 {tone} hooks"),
+            Self::Sharpen => format!("a sharper {tone} version"),
+            Self::Punchier => format!("a punchier {tone} rewrite"),
+            Self::SparkReplies => format!("a {tone} reply-starter rewrite"),
+            Self::DeSlop => "a de-slopped rewrite".into(),
+            Self::ThreadToLong => "a long-form merge".into(),
+            Self::LongToThread => "a thread split".into(),
+        }
+    }
+
+    /// The landed batch, counted: "3 Spicy angles", "2 sharper Funny versions".
+    pub(crate) fn batch_label(self, tone: &str, count: usize) -> String {
+        let tone = termy_x::trends_desk::tone_name(tone);
+        let plural = if count == 1 { "" } else { "s" };
+        match self {
+            Self::Hooks => format!("{count} {tone} hook{plural}"),
+            Self::Sharpen => format!("{count} sharper {tone} version{plural}"),
+            _ => format!("{count} {tone} angle{plural}"),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -74,6 +103,11 @@ pub(crate) struct StudioUi {
     pub(crate) dragging: bool,
     pub(crate) variants: Vec<String>,
     pub(crate) active_variant: usize,
+    /// The tone the variants on screen were written in. Tabs and the tone
+    /// check name it, so a later chip click never relabels old drafts.
+    pub(crate) variants_tone: String,
+    /// The tone of the run in flight, for the "Drafting Spicy…" button.
+    pub(crate) drafting_tone: String,
     pub(crate) media: Vec<PathBuf>,
     pub(crate) generating: bool,
     pub(crate) publishing: bool,
@@ -112,6 +146,8 @@ impl Default for StudioUi {
             dragging: false,
             variants: Vec::new(),
             active_variant: 0,
+            variants_tone: String::new(),
+            drafting_tone: String::new(),
             media: Vec::new(),
             generating: false,
             publishing: false,
@@ -356,10 +392,15 @@ impl TrendsDesk {
         self.studio.generating = true;
         self.studio.confirm_publish = false;
         let who = termy_x::trends_desk::provider_label(&self.settings.take_provider);
-        self.studio.status = format!("Drafting {source} with {who}…");
         let is_thread = self.studio.method.is_thread()
             && mode != StudioGenMode::Hooks
             && mode.rewrite_kind().is_none();
+        // Name the tone up front: the status, the button, and the tabs that
+        // land all say which tone this run is held to.
+        let tone = termy_x::trends_desk::tone_name(&self.studio.tone).to_string();
+        let job = mode.job_label(&tone, is_thread && mode == StudioGenMode::Angles);
+        self.studio.drafting_tone.clone_from(&tone);
+        self.studio.status = format!("Drafting {job} from {source} with {who}…");
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -387,11 +428,13 @@ impl TrendsDesk {
                             // variant cap allows — clean it as a single output.
                             match termy_x::trends_desk::rewrite::clean_single_output(&raw) {
                                 Some(text) => {
+                                    let kept = tone_kept_note(&text, &tone);
                                     desk.studio.variants = vec![text.clone()];
                                     desk.studio.active_variant = 0;
+                                    desk.studio.variants_tone.clone_from(&tone);
                                     desk.studio.editor = ReplyEditor::new(&text);
                                     desk.studio.status = format!(
-                                        "Rewritten with {who} — {} done. Review, then publish.",
+                                        "Rewritten with {who} — {} done{kept}. Review, then publish.",
                                         kind.label()
                                     );
                                 }
@@ -410,15 +453,19 @@ impl TrendsDesk {
                             };
                             desk.studio.variants = vec![joined.clone()];
                             desk.studio.active_variant = 0;
+                            desk.studio.variants_tone.clone_from(&tone);
                             desk.studio.editor = ReplyEditor::new(&joined);
-                            desk.studio.status = format!("Drafted {}-part thread with {who}. Review & edit before publishing.", parts.len().max(1));
+                            desk.studio.status = format!("Drafted a {}-part {tone} thread with {who}. Review & edit before publishing.", parts.len().max(1));
                         } else {
                             let variants = parse_studio_variants(&raw);
                             if let Some(first) = variants.first().cloned() {
+                                let batch = mode.batch_label(&tone, variants.len());
+                                let tally = tone_tally(&variants, &tone);
                                 desk.studio.variants = variants;
                                 desk.studio.active_variant = 0;
+                                desk.studio.variants_tone.clone_from(&tone);
                                 desk.studio.editor = ReplyEditor::new(&first);
-                                desk.studio.status = format!("Drafted {} opening angles with {who}. Pick & refine your favorite.", desk.studio.variants.len());
+                                desk.studio.status = format!("{batch} ready from {who} — {tally} Pick one & refine.");
                             } else {
                                 desk.studio.status = format!(
                                     "{who} answered with status text, not a post — usually a model or sign-in problem. Check Settings → MODEL, then press Draft again."
