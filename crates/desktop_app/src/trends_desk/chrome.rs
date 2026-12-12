@@ -174,10 +174,13 @@ impl TrendsDesk {
                         div()
                             .text_size(px(12.0))
                             .text_color(rgb(TX_SECONDARY))
-                            .child(if self.settings.reply_as.trim().is_empty() {
-                                "Plan. Draft. Post.".to_string()
-                            } else {
-                                format!("Posting as {}", self.settings.reply_as.trim())
+                            .child({
+                                let handle = self.settings.reply_as.trim().trim_start_matches('@');
+                                if handle.is_empty() || handle.eq_ignore_ascii_case("YourHandle") {
+                                    "Plan. Draft. Post.".to_string()
+                                } else {
+                                    format!("Posting as @{handle}")
+                                }
                             }),
                     )
                     .child(
@@ -384,6 +387,13 @@ impl TrendsDesk {
                 current == Surface::Operator,
                 cx,
                 Nav::Operator,
+            ))
+            .child(nav_button(
+                "desk-nav-scanner",
+                "Scanner",
+                current == Surface::Scanner,
+                cx,
+                Nav::Scanner,
             ))
             .child(nav_button(
                 "desk-nav-settings",

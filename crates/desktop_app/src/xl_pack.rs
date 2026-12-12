@@ -617,7 +617,9 @@ impl TrendsDesk {
         } else {
             "OpenCLI"
         };
-        let sort_icon = if column.topic.sort == "popular" {
+        let sort_icon = if column.topic.sort == termy_x::trends_desk::HIDDEN20_SORT {
+            "Hidden 20m"
+        } else if column.topic.sort == "popular" {
             "Top"
         } else {
             "Newest"
@@ -860,12 +862,18 @@ fn sort_toggle(
     current_sort: &str,
     cx: &mut Context<TrendsDesk>,
 ) -> gpui_kit::AnyElement {
+    // Top (popular) -> Newest -> Hidden 20m -> Top. Hidden 20m is only
+    // reachable from here; the Viral nav button never sets it.
     let next_sort = if current_sort == "popular" {
         "newest"
+    } else if current_sort == "newest" {
+        termy_x::trends_desk::HIDDEN20_SORT
     } else {
         "popular"
     };
-    let label = if current_sort == "popular" {
+    let label = if current_sort == termy_x::trends_desk::HIDDEN20_SORT {
+        "Hidden 20m"
+    } else if current_sort == "popular" {
         "Top"
     } else {
         "Newest"
@@ -885,7 +893,9 @@ fn sort_toggle(
                 } else {
                     "OpenCLI"
                 };
-                let sort_label = if column.topic.sort == "popular" {
+                let sort_label = if column.topic.sort == termy_x::trends_desk::HIDDEN20_SORT {
+                    "Hidden 20m"
+                } else if column.topic.sort == "popular" {
                     "Top"
                 } else {
                     "Newest"
