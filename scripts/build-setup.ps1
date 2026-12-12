@@ -158,9 +158,10 @@ Termy embeds only AMD64 libVLC, so this script does not stage the win64 DLLs ont
 $exePath = Join-Path $repoRoot "target\$Target\release\termy.exe"
 $cliExePath = Join-Path $repoRoot "target\$Target\release\termy-cli.exe"
 $xCliExePath = Join-Path $repoRoot "target\$Target\release\termy-xcli.exe"
+$ignitionExePath = Join-Path $repoRoot "target\$Target\release\ignition.exe"
 
 if (-not $NoBuild) {
-    Write-Host "Building termy.exe, termy-cli.exe, and termy-xcli.exe for target '$Target'..."
+    Write-Host "Building termy.exe, ignition.exe, termy-cli.exe, and termy-xcli.exe for target '$Target'..."
     & cargo build --release --target $Target -p termy -p termy_cli -p termy_x_cli
     if ($LASTEXITCODE -ne 0) {
         throw "cargo build failed with exit code $LASTEXITCODE"
@@ -175,6 +176,10 @@ if (-not (Test-Path $cliExePath)) {
 }
 if (-not (Test-Path $xCliExePath)) {
     throw "Expected X CLI binary not found at $xCliExePath"
+}
+# `-p termy` builds every bin in the desktop crate, ignition.exe included.
+if (-not (Test-Path $ignitionExePath)) {
+    throw "Expected Ignition binary not found at $ignitionExePath"
 }
 if (Test-Path (Join-Path $repoRoot "target\$Target\release\x.exe")) {
     throw "Refusing to package x.exe. The X command is termy-xcli.exe."

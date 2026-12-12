@@ -129,7 +129,7 @@ jobs:
         run: |
           $release = "target\iscc-smoke\release"
           New-Item -ItemType Directory -Force -Path $release | Out-Null
-          foreach ($name in @("termy.exe", "termy-cli.exe", "termy-xcli.exe", "Microsoft.UI.Xaml.dll", "resources.pri")) {
+          foreach ($name in @("termy.exe", "ignition.exe", "termy-cli.exe", "termy-xcli.exe", "Microsoft.UI.Xaml.dll", "resources.pri")) {
             Set-Content -Path (Join-Path $release $name) -Value "placeholder"
           }
           # termy.iss packages target\...\release\vlc\* (recursesubdirs). Smoke needs

@@ -29,9 +29,17 @@
   #define MyXCliExeName "termy-xcli.exe"
 #endif
 
+; Ignition, the standalone X desk, installs beside termy.exe so it shares the
+; vlc folder there: video plays with the bundled libVLC, no VLC install needed.
+#ifndef MyIgnitionExeName
+  #define MyIgnitionExeName "ignition.exe"
+#endif
+
 ; Must match the AppUserModelID the app sets on its windows, so pinned
 ; taskbar shortcuts and running windows group together.
 #define MyAppUserModelID "lassejlv.Termy"
+; Ignition sets its own (trends_desk::set_standalone_app_id); its shortcut matches.
+#define MyIgnitionAppUserModelID "com.ignition.desk"
 
 #if MyArch == "x64"
   #define MyArchAllowed "x64compatible"
@@ -81,6 +89,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "..\..\target\{#MyTarget}\release\{#MyExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\{#MyTarget}\release\{#MyCliExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\{#MyTarget}\release\{#MyXCliExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\target\{#MyTarget}\release\{#MyIgnitionExeName}"; DestDir: "{app}"; Flags: ignoreversion
 ; WinUI 2 (Microsoft.UI.Xaml) for the native tab strip, staged beside
 ; termy.exe by the desktop crate's build script.
 Source: "..\..\target\{#MyTarget}\release\Microsoft.UI.Xaml.dll"; DestDir: "{app}"; Flags: ignoreversion
@@ -99,6 +108,8 @@ Source: "..\..\target\{#MyTarget}\release\prereqs\*"; DestDir: "{app}\prereqs"; 
 [Icons]
 Name: "{group}\Termy"; Filename: "{app}\{#MyExeName}"; AppUserModelID: "{#MyAppUserModelID}"
 Name: "{autodesktop}\Termy"; Filename: "{app}\{#MyExeName}"; AppUserModelID: "{#MyAppUserModelID}"; Tasks: desktopicon
+Name: "{group}\Ignition"; Filename: "{app}\{#MyIgnitionExeName}"; AppUserModelID: "{#MyIgnitionAppUserModelID}"
+Name: "{autodesktop}\Ignition"; Filename: "{app}\{#MyIgnitionExeName}"; AppUserModelID: "{#MyIgnitionAppUserModelID}"; Tasks: desktopicon
 
 [Registry]
 ; HKA is HKLM for all-users installs and HKCU for per-user ones, so the URL
