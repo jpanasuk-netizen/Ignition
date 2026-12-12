@@ -772,13 +772,26 @@ impl super::super::TrendsDesk {
                         "Give it a base idea and a tone, press Draft (or Enter in the idea), then pick the angle you like. Or type the post yourself.",
                     ),
             )
-            .child(self.field_chip(
-                "studio-idea",
-                "Base idea",
-                &s.idea,
-                Field::StudioIdea,
-                cx,
-            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(self.field_chip(
+                        "studio-idea",
+                        "Base idea",
+                        &s.idea,
+                        Field::StudioIdea,
+                        cx,
+                    ))
+                    .child(button(
+                        "studio-next-idea",
+                        "Next idea ›",
+                        false,
+                        cx.listener(|this, _, _, cx| this.studio_next_idea(cx)),
+                    )),
+            )
             .child(tone_block)
             .children((!s.status.is_empty() || s.publishing).then(|| {
                 // While a publish runs the status line is live: seconds tick

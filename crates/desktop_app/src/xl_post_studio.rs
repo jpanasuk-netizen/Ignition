@@ -108,6 +108,8 @@ pub(crate) struct StudioUi {
     pub(crate) variants_tone: String,
     /// The tone of the run in flight, for the "Drafting Spicy…" button.
     pub(crate) drafting_tone: String,
+    /// Where "Next idea" is on the Ideas shelf.
+    pub(crate) idea_cursor: Option<usize>,
     pub(crate) media: Vec<PathBuf>,
     pub(crate) generating: bool,
     pub(crate) publishing: bool,
@@ -148,6 +150,7 @@ impl Default for StudioUi {
             active_variant: 0,
             variants_tone: String::new(),
             drafting_tone: String::new(),
+            idea_cursor: None,
             media: Vec::new(),
             generating: false,
             publishing: false,
@@ -481,6 +484,31 @@ impl TrendsDesk {
             });
         })
         .detach();
+        cx.notify();
+    }
+
+    /// Put the next unused Ideas-tab idea in Base idea. The first pick of a
+    /// session starts somewhere new on the shelf, not always the same idea.
+    pub(crate) fn studio_next_idea(&mut self, cx: &mut Context<Self>) {
+        let start = usize::try_from(termy_x::time::unix_now()).unwrap_or(0);
+        let after = self.studio.idea_cursor;
+        match termy_x::trends_desk::next_unused_idea(&self.dk.map, after, start) {
+            Some(pick) => {
+                self.studio.idea_cursor = Some(pick.position);
+                self.studio.status = format!(
+                    "Idea from {} › {} ({} unused). Press Draft, or Next idea for another.",
+                    pick.topic, pick.subtopic, pick.unused
+                );
+                self.studio.topic = pick.topic;
+                self.studio.subtopic = pick.subtopic;
+                self.studio.idea = pick.text;
+            }
+            None => {
+                self.studio.status =
+                    "No unused ideas yet. Open Ideas to load the starter library or add your own."
+                        .into();
+            }
+        }
         cx.notify();
     }
 

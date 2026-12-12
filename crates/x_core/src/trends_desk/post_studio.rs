@@ -727,6 +727,49 @@ pub fn starter_content_map(focus: &str) -> ContentMap {
     super::dankoe::idea_library::starter_content_map(focus)
 }
 
+/// One Content Map idea picked for Write's Base idea field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdeaPick {
+    /// Position in the flattened shelf (topic, subtopic, idea order).
+    pub position: usize,
+    pub topic: String,
+    pub subtopic: String,
+    pub text: String,
+    /// How many unused ideas the shelf holds.
+    pub unused: usize,
+}
+
+/// The next idea that has not been drafted yet, after `after` in shelf order
+/// and wrapping once around; `start` is where the first pick begins, so a
+/// fresh session does not always open on the same idea. `None` when every
+/// idea is used or the shelf is empty.
+pub fn next_unused_idea(map: &ContentMap, after: Option<usize>, start: usize) -> Option<IdeaPick> {
+    let shelf: Vec<(&str, &str, &str)> = map
+        .topics
+        .iter()
+        .flat_map(|topic| {
+            topic.subtopics.iter().flat_map(move |sub| {
+                sub.ideas
+                    .iter()
+                    .filter(|idea| idea.draft_id.is_none() && !idea.text.trim().is_empty())
+                    .map(move |idea| (topic.name.as_str(), sub.name.as_str(), idea.text.as_str()))
+            })
+        })
+        .collect();
+    if shelf.is_empty() {
+        return None;
+    }
+    let position = after.map_or(start, |seen| seen + 1) % shelf.len();
+    let (topic, subtopic, text) = shelf[position];
+    Some(IdeaPick {
+        position,
+        topic: topic.to_string(),
+        subtopic: subtopic.to_string(),
+        text: text.trim().to_string(),
+        unused: shelf.len(),
+    })
+}
+
 /// The 2026 viral preflight: one number, one verdict, and the specific
 /// repairs. Deterministic — the same post always scores the same.
 pub struct Preflight {
@@ -1158,6 +1201,37 @@ mod tests {
         assert!(!starter.point_a.is_empty());
         assert!(!starter.point_b.is_empty());
         assert!(starter.topics.len() >= 2);
+    }
+
+    #[test]
+    fn next_idea_skips_drafted_ideas_and_wraps_around_the_shelf() {
+        use super::super::dankoe::{MapIdea, MapSubtopic, MapTopic};
+        let idea = |text: &str, drafted: bool| MapIdea {
+            text: text.into(),
+            draft_id: drafted.then(|| "d1".to_string()),
+        };
+        let map = ContentMap {
+            topics: vec![MapTopic {
+                name: "AI".into(),
+                subtopics: vec![MapSubtopic {
+                    name: "Agents".into(),
+                    ideas: vec![idea("one", false), idea("used", true), idea("three", false)],
+                }],
+            }],
+            ..ContentMap::default()
+        };
+        let first = next_unused_idea(&map, None, 0).unwrap();
+        assert_eq!((first.text.as_str(), first.unused), ("one", 2));
+        assert_eq!(
+            (first.topic.as_str(), first.subtopic.as_str()),
+            ("AI", "Agents")
+        );
+        let second = next_unused_idea(&map, Some(first.position), 0).unwrap();
+        assert_eq!(second.text, "three", "drafted ideas are skipped");
+        let wrapped = next_unused_idea(&map, Some(second.position), 0).unwrap();
+        assert_eq!(wrapped.text, "one");
+        assert_eq!(next_unused_idea(&map, None, 7).unwrap().text, "three");
+        assert!(next_unused_idea(&ContentMap::default(), None, 0).is_none());
     }
 
     /// "Starter map" is the whole idea library the user loads from. Three
